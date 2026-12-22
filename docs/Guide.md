@@ -107,9 +107,9 @@ In a profile shot, one clearly visible eye is enough. An obscured eye carries no
 
 ### Exposure, highlights, and noise
 
-- **A** toggles automatic preview adjustments from −1.5 to +3.0 EV. Hold **V** to compare the unadjusted preview. Corrections leave the original photo and XMP development settings unchanged.
+- **A** toggles auto exposure. The app meters the inner area of each detected face and gives more weight to larger faces. With no faces, it meters the main object, then falls back to the frame if there is no clear subject. The correction is limited to ±3.0 EV. Hover over the EV value to see which area was used. Hold **V** to compare the unadjusted preview. Corrections leave the original photo and XMP development settings unchanged.
 - **J** highlights areas at risk of clipping. Red marks affected pixels before correction. Orange marks additional pixels after brightening. For RAW files, the automatic warning appears when the affected area reaches 0.3% of the frame. The overlay also shows smaller areas. The preview cannot tell you how much detail you can recover from the RAW file.
-- **Noise σ** estimates variation in smooth areas at full resolution. The app shows the higher of the luminance and color noise estimates and flags values of 5 or more on a 0–255 scale. The estimate may be unavailable if too few smooth areas qualify. Separate alerts appear at ISO 3200 or above and for exposure corrections of at least 1.5 EV in either direction.
+- **Noise σ** estimates variation in smooth areas at full resolution after the preview correction. With auto exposure off, it measures the original rendering. Highlight warning colors are excluded. The app shows the higher of the luminance and color noise estimates and flags values of 5 or more on a 0–255 scale. The estimate may be unavailable if too few smooth areas qualify. Separate alerts appear at ISO 3200 or above and for exposure corrections of at least 2.0 EV in either direction.
 
 For supported RAW files, the main preview and face crops use the same rendering as the 100% view. The app preloads up to three nearby frames in each direction in the current filtered order. A preview may take a moment on first use, after a large jump, or after toggling A or J. Thumbnails and fallback previews may use the embedded camera JPEG. The preview does not apply Adobe profiles or XMP development settings.
 
@@ -132,6 +132,18 @@ For RAW files, `.xmp` usually replaces the image extension. For JPEG, HEIC, and 
 The app blocks writes when a sidecar is ambiguous, invalid, or has changed externally. Back up the affected files and inspect them before rescanning with **⌘R** and repeating your decision. For temporary write failures, check permissions and available disk space, then retry.
 
 You can undo up to 150 actions in the open folder. Switching folders, restarting, clearing the cache, or resetting the model ends the undo history. Rescanning also clears the history if files involved in earlier actions changed externally.
+
+## App updates
+
+Starting with 1.8.0, choose **aussuacha → Check for Updates…** to check immediately. Older versions require a one-time [manual installation](https://github.com/andi-0309/aussuacha#installation). In **Settings → GitHub updates**, choose how future releases are handled.
+
+| Mode | Behavior |
+|---|---|
+| Install on quit (default) | Check daily, download new versions in the background, and install as you quit. macOS may ask for permission. |
+| Notify me | Check daily and ask before downloading. |
+| Manual | Check only when you use the app menu. |
+
+Sparkle checks a signed feed hosted on GitHub and verifies the signed GitHub Release disk image before opening it. Like any download, checks connect to GitHub and expose your IP address and software version. System profiling is off. No photo data, file paths, ratings or training data are sent. You can continue reviewing offline.
 
 ## Privacy
 

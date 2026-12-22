@@ -28,7 +28,7 @@
 | What to look for | How it works |
 | --- | --- |
 | **Faces** | The number on each face scores eye openness and expression. The arc shows sharpness. With no faces in view, you can pan a 100% crop. |
-| **Exposure** | Auto exposure helps you compare shots under changing light. Hold <kbd>V</kbd> for the unadjusted preview. Press <kbd>J</kbd> to check highlights. The noise estimate comes from full-resolution pixels. |
+| **Exposure** | Auto exposure meters faces or the main subject. A warning appears at ±2.0 EV. Hold <kbd>V</kbd> for the unadjusted preview. Press <kbd>J</kbd> to check highlights. Noise is measured after correction at full resolution. |
 | **Filmstrip** | Gold stars show your saved rating. A green check suggests one star. Numbers from 0 to 9 rank alternatives, with 9 closest to a pick. |
 | **Personal Selection** | The app learns locally from your choices after a review. It uses no fixed quota and gives no preference to the first shot in a group. |
 
@@ -41,6 +41,8 @@ You'll need a Mac with **Apple silicon** running **macOS 14 or later**. The app 
 1. Download and open [aussuacha.dmg](https://github.com/andi-0309/aussuacha/releases/latest/download/aussuacha.dmg).
 2. Quit any earlier version. Drag **aussuacha.app** to **Applications** and eject the disk image.
 3. Open **aussuacha** from Applications. Upgrades keep your settings, preview cache, and personal model.
+
+**Already on 1.8.0 or later?** The app checks GitHub daily and installs signed updates when you quit. Choose **aussuacha → Check for Updates…** to check immediately. [Update preferences](docs/Guide.md#app-updates) include notification-only and manual modes. Versions through 1.7.3 need one manual upgrade.
 
 > [!IMPORTANT]
 > The app is ad hoc signed and has not been notarized by Apple. macOS may block the first launch. Verify the source and review [Apple's guidance on opening apps](https://support.apple.com/en-us/102445).
@@ -61,7 +63,7 @@ shasum -a 256 -c aussuacha.dmg.sha256
 
 ## Build from source
 
-The Swift package uses SwiftUI, AppKit, Vision, Core Image, and Image I/O. It has no third-party dependencies. Install the Xcode Command Line Tools with Swift 6 and the macOS SDK on an Apple silicon Mac.
+The Swift package uses SwiftUI, AppKit, Vision, Core Image, and Image I/O. Swift Package Manager downloads the pinned [Sparkle 2.11.0](https://github.com/sparkle-project/Sparkle/releases/tag/2.11.0) framework for software updates. The app includes its license. Install the Xcode Command Line Tools with Swift 6 and the macOS SDK on an Apple silicon Mac.
 
 ```sh
 git clone https://github.com/andi-0309/aussuacha.git
@@ -75,7 +77,7 @@ Run `./Tools/dmg.sh` to package the app and guide and generate the checksum. The
 
 ## Testing and limitations
 
-The self-tests use temporary files to check XMP conflicts, undo, local learning, subfolder scans, preloading, exposure, noise, and the link between measurements and the photo on screen. For 1.7.3, the rating bar was also checked in light and dark mode at window widths starting at 1,000 points.
+The self-tests use temporary files to check XMP conflicts, undo, local learning, subfolder scans, preloading, exposure, noise, and the link between measurements and the photo on screen. For 1.8.0 we checked backlit portraits, the ±2.0 EV boundary, cache changes after subject detection, and the noise estimate against corrected pixels. The rating bar was checked in light and dark modes at window widths starting at 1,000 points. A local integration test installed a signed update on quit in an isolated app bundle. The publisher verification tool rejected modified feeds and packages.
 
 Full-resolution RAW support depends on your camera and macOS version. Reflections, motion blur, and small faces can affect the measurements. Check close-ups before deciding which frames to keep.
 
