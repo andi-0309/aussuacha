@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?><!-- sparkle-sign-warning:
+IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+    <channel>
+        <title>aussuacha</title>
+        <sparkle:bundleIdentifier>de.lichtwahl.local</sparkle:bundleIdentifier>
+        <item>
+            <title>aussuacha 1.8.0</title>
+            <sparkle:version>16</sparkle:version>
+            <sparkle:shortVersionString>1.8.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/andi-0309/aussuacha/releases/download/v1.8.0/aussuacha.dmg" length="3380108" type="application/octet-stream" sparkle:edSignature="l1JkhplADQgFNew+2AIVeZTJ/5VfVtnNWzHE1KY9w7bMWjYI9U6+1cuEH1vmhiKniDNdyu/ankJlZwVpjcdBDA=="></enclosure>
+        </item>
+    </channel>
+</rss><!-- sparkle-signatures:
+edSignature: RZbfoUaRNbY8h8APR9QlhlPt6MBsSNeJGYi0OdDRF2DzAZ1zo11ihJTgYJBmFg0bqfxEJAyY9N25yypEaVTPAA==
+length: 1084
+-->
