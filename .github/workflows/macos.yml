@@ -1,0 +1,54 @@
+name: macOS
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Selbsttests und App
+    if: github.ref_type != 'tag'
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - run: ./bauen.sh test
+      - run: ./bauen.sh
+      - run: ./Tools/dmg.sh
+
+  release:
+    name: Getestetes Disk-Image veröffentlichen
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    permissions:
+      contents: write
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Version und Versionshinweise prüfen
+        run: |
+          version="$(plutil -extract CFBundleShortVersionString raw Tools/Info.plist)"
+          test "v$version" = "$GITHUB_REF_NAME"
+          test -s "docs/releases/$version.md"
+      - run: ./bauen.sh test
+      - run: ./bauen.sh
+      - run: .build/aussuacha.app/Contents/MacOS/aussuacha --self-test
+      - run: ./Tools/dmg.sh
+      - name: App und SHA-256-Prüfsumme bereitstellen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --verify-tag --repo "$GITHUB_REPOSITORY" \
+            --title "aussuacha ${GITHUB_REF_NAME#v} für macOS" \
+            --notes-file "docs/releases/${GITHUB_REF_NAME#v}.md" \
+            .build/aussuacha.dmg .build/aussuacha.dmg.sha256

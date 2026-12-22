@@ -5,8 +5,7 @@ case "${1:-}" in
     ""|test) ;;
     *) echo "Aufruf: ./bauen.sh [test]" >&2; exit 64 ;;
 esac
-swift build -c release -Xswiftc -file-prefix-map -Xswiftc "$PWD=." \
-    -Xswiftc -debug-prefix-map -Xswiftc "$PWD=."
+swift build -c release -Xswiftc -gnone
 if [[ "${1:-}" == test ]]; then
     exec .build/release/aussuacha --self-test
 fi
