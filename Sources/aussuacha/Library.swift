@@ -14,9 +14,9 @@ enum WallTime {
         f.isLenient = false
         return f
     }
-    static let day = format("dd.MM.yyyy")
+    static let day = format("yyyy-MM-dd")
     static let time = format("HH:mm:ss")
-    static let stamp = format("dd.MM.yyyy HH:mm:ss")
+    static let stamp = format("yyyy-MM-dd HH:mm:ss")
     static func offset(original: Date, day: String, time: String) -> Int? {
         let t = time.trimmingCharacters(in: .whitespaces)
         let normalized =
@@ -76,13 +76,13 @@ struct Source: Identifiable {
         ])
         guard values.isRegularFile == true, values.isSymbolicLink != true, let size = values.fileSize,
             let modified = values.contentModificationDate
-        else { throw GalleryError.message("Keine reguläre Bilddatei.") }
+        else { throw GalleryError.message("Not a regular image file.") }
         return "\(size)@\(modified.timeIntervalSinceReferenceDate.bitPattern)"
     }
     func validate() throws {
         let fresh = URL(fileURLWithPath: url.path)
         guard fresh.resolvingSymlinksInPath().path == fresh.path, try Self.version(fresh) == stamp else {
-            throw GalleryError.message("\(name) wurde extern geändert. Ordner mit ⌘R neu einlesen.")
+            throw GalleryError.message("\(name) changed outside the app. Press ⌘R to rescan the folder.")
         }
     }
     // Smart previews can themselves be valid DNG files. Prune Lightroom
@@ -180,14 +180,14 @@ struct Source: Identifiable {
             result.append(
                 Source(
                     root: root, url: url, sidecar: candidates.first ?? proposed, id: id, stamp: stamp,
-                    issue: ambiguous ? "Mehrdeutige Zuordnung der XMP-Datei. Schreiben gesperrt." : nil))
+                    issue: ambiguous ? "Ambiguous XMP sidecar. Saving is disabled." : nil))
         }
         let conflicts = Dictionary(grouping: result, by: { $0.sidecar.path.lowercased() })
         return result.map { s in
             (conflicts[s.sidecar.path.lowercased()]?.count ?? 0) > 1
                 ? Source(
                     root: root, url: s.url, sidecar: s.sidecar, id: s.id, stamp: s.stamp,
-                    issue: "Mehrere Bilder teilen dieselbe XMP-Datei.")
+                    issue: "Multiple photos share this XMP sidecar.")
                 : s
         }
     }
@@ -230,7 +230,7 @@ struct Record {
         source = record.source
         name = record.source.relativeName
         info = record.info
-        let model = record.info.model.isEmpty ? "Kamera unbekannt" : record.info.model
+        let model = record.info.model.isEmpty ? "Unknown camera" : record.info.model
         camera = model + (record.info.serial.map { " · \($0)" } ?? "")
         xmp = record.xmp
         analysis = record.analysis
@@ -239,13 +239,13 @@ struct Record {
     }
     var role: String {
         switch xmp.rating {
-        case 0: return "Keine Auswahl"
-        case 1: return "Behalten"
-        case 2: return "Auch in Schwarzweiß"
-        case 3: return "Highlight fürs Brautpaar"
-        case -1: return "Abgelehnt"
-        case 4, 5: return "\(xmp.rating ?? 0) Sterne"
-        default: return "Ohne Sterne"
+        case 0: return "No selection"
+        case 1: return "Keep"
+        case 2: return "Black and white"
+        case 3: return "Highlights"
+        case -1: return "Rejected"
+        case 4, 5: return "\(xmp.rating ?? 0) stars"
+        default: return "Unrated"
         }
     }
     var sample: Sample? {
@@ -291,7 +291,8 @@ final class PictureCache {
                 save(m, source.id + ".meta")
                 return m
             }()
-        let analysis: Analysis? = read(source.id + analysisSuffix)
+        var analysis: Analysis? = read(source.id + analysisSuffix)
+        analysis?.translateLegacyHints()
         do {
             let state = try XMPState.read(source.sidecar)
             return Record(source: source, info: info, xmp: state, analysis: analysis, issue: source.issue)

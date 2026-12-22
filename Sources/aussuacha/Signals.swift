@@ -54,7 +54,7 @@ private struct SelectionSignal {
         guard let prediction, let score = prediction.selectionScore, (0...10).contains(score) else {
             mark = .ellipsis
             level = .unavailable
-            help = "Noch keine KI-Bewertung verfügbar."
+            help = "AI pick pending."
             return
         }
         mark = score == 10 ? .checkmark : .digit(score)
@@ -64,8 +64,8 @@ private struct SelectionSignal {
         case 7...9: level = .promising
         default: level = .good
         }
-        let label = prediction.keep ? "KI · 1 Stern · Behalten" : "KI \(score) · 0 Sterne · Keine Auswahl"
-        help = label + (prediction.uncertain ? " · Unsicher, bitte prüfen" : "")
+        let label = prediction.keep ? "AI · 1 star · Keep" : "AI \(score) · 0 stars · No selection"
+        help = label + (prediction.uncertain ? " · Uncertain, please review" : "")
     }
 }
 
@@ -96,7 +96,7 @@ struct FaceScoreGlyph: View {
         }
         .lineLimit(1)
         .fixedSize(horizontal: true, vertical: false)
-        .accessibilityLabel("Gesicht · \(score)/9")
+        .accessibilityLabel("Face · \(score)/9")
     }
 }
 
@@ -163,7 +163,7 @@ struct RegionSignal: View {
 
     private var focusHelp: String {
         let focus = Signal.focus(region.sharpness)
-        return focus.level == .unavailable ? "Schärfe –" : "Schärfe \(focus.digits)/9"
+        return focus.level == .unavailable ? "Sharpness –" : "Sharpness \(focus.digits)/9"
     }
 
     var descriptionText: String {
@@ -196,46 +196,46 @@ struct RegionSignal: View {
 
 func runSignalTests(_ directory: URL) throws {
     func check(_ condition: Bool, _ message: String) throws {
-        if !condition { throw GalleryError.message("Bildsignale – " + message) }
+        if !condition { throw GalleryError.message("Image indicators – " + message) }
     }
     func region(_ status: EyeStatus, face: Bool = true) -> Region {
-        Region(rect: .zero, face: face, sharpness: 0.75, eyes: status.rawValue, hint: "Klare Details")
+        Region(rect: .zero, face: face, sharpness: 0.75, eyes: status.rawValue, hint: "Clear detail")
     }
     let object = region(.unavailable, face: false)
-    try check(Signal.face([]) == .unavailable && Signal.face([object]) == .unavailable, "Kein Gesicht")
+    try check(Signal.face([]) == .unavailable && Signal.face([object]) == .unavailable, "No face")
     try check(
         Signal.face([region(.unavailable)]) == .unavailable && Signal.face([region(.uncertain)]) != .good
             && Signal.face([region(.mixed)]) != .good,
-        "Ungeklärte Augen als grün markiert")
+        "Unknown eyes marked green")
     try check(
         Signal.faceLevel(nil) == .unavailable && Signal.faceLevel(-1) == .unavailable
-            && Signal.faceLevel(10) == .unavailable, "Fehlende oder ungültige Gesichtsnote")
+            && Signal.faceLevel(10) == .unavailable, "Missing or invalid face score")
     let faceLevels: [Signal] = [
         .warning, .warning, .warning, .check, .check, .check, .check, .good, .good, .good,
     ]
     for (number, level) in faceLevels.enumerated() {
-        try check(Signal.faceLevel(number) == level, "Gesichtsampel für \(number) von 9")
+        try check(Signal.faceLevel(number) == level, "Face indicator for \(number) of 9")
     }
     var p = Prediction(stars: 1, best: true, keep: true, reason: "", generalStars: 1, generalBest: true)
     try check(
         SelectionSignal(nil).level == .unavailable && SelectionSignal(nil).mark == .ellipsis,
-        "Fehlender Vorschlag")
+        "Missing suggestion")
     let keep = SelectionSignal(p)
     try check(
-        keep.level == .good && keep.mark == .checkmark && keep.help == "KI · 1 Stern · Behalten",
-        "Empfehlung als grüner Haken")
+        keep.level == .good && keep.mark == .checkmark && keep.help == "AI · 1 star · Keep",
+        "Green check mark for an AI pick")
     p.uncertain = true
     let uncertain = SelectionSignal(p)
     try check(
-        uncertain.level == .good && uncertain.mark == .checkmark && uncertain.help.contains("Unsicher"),
-        "Unsicheres Behalten")
+        uncertain.level == .good && uncertain.mark == .checkmark && uncertain.help.contains("Uncertain"),
+        "Uncertain pick")
     p.keep = false
     p.stars = 0
-    try check(SelectionSignal(p).mark == .ellipsis, "Fehlender Wert als Null angezeigt")
+    try check(SelectionSignal(p).mark == .ellipsis, "Absent score shown as zero")
     p.alternativeScore = 9
     try check(
-        SelectionSignal(p).level == .promising && SelectionSignal(p).help.contains("Unsicher"),
-        "Unsicherheit ändert die Ampel")
+        SelectionSignal(p).level == .promising && SelectionSignal(p).help.contains("Uncertain"),
+        "Uncertainty changed the color")
     p.uncertain = false
     let levels: [Signal] = [
         .warning, .warning, .warning, .check, .check, .check, .check, .promising, .promising, .promising,
@@ -245,15 +245,16 @@ func runSignalTests(_ directory: URL) throws {
         let value = SelectionSignal(p)
         try check(
             value.level == expected && value.mark == .digit(score)
-                && value.help == "KI \(score) · 0 Sterne · Keine Auswahl",
-            "KI-Ampel für \(score) von 9")
+                && value.help == "AI \(score) · 0 stars · No selection",
+            "AI indicator for \(score) of 9")
     }
     let scale = (0...100).compactMap { RatingScale.digit(Double($0) / 100) }
-    try check(scale.count == 101 && scale == scale.sorted() && Set(scale) == Set(0...9),
-              "Durchgängige Bewertung von 0 bis 9")
-    try check(Signal.focus(0).digits == "0" && Signal.focus(1).digits == "9", "Schärfeskala")
-    try check(Signal.focus(0.75).digits == "7" && Signal.focus(.nan).level == .unavailable, "Schärfewert")
+    try check(
+        scale.count == 101 && scale == scale.sorted() && Set(scale) == Set(0...9),
+        "Continuous scale from 0 to 9")
+    try check(Signal.focus(0).digits == "0" && Signal.focus(1).digits == "9", "Sharpness scale")
+    try check(Signal.focus(0.75).digits == "7" && Signal.focus(.nan).level == .unavailable, "Sharpness score")
     try check(
         Signal.focus(0.29).level == .warning && Signal.focus(0.3).level == .check
-            && Signal.focus(0.5).level == .good, "Schärfeschwellen")
+            && Signal.focus(0.5).level == .good, "Sharpness thresholds")
 }

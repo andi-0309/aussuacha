@@ -2,13 +2,13 @@ import AppKit
 import SwiftUI
 
 enum Ordering: String, CaseIterable {
-    case date = "Aufnahmezeit"
-    case name = "Dateiname"
-    case camera = "Kamera"
-    case rating = "Bewertung"
-    case label = "Farbe"
-    case proposal = "Vorschlag"
-    case rank = "Serienfavorit"
+    case date = "Capture time"
+    case name = "File name"
+    case camera = "Camera"
+    case rating = "Rating"
+    case label = "Color"
+    case proposal = "AI pick"
+    case rank = "Series favorite"
 }
 struct Query: Equatable {
     var camera = ""
@@ -175,8 +175,11 @@ final class Scan {
     @ObservationIgnored var restoringID: String?
     @ObservationIgnored var notesReady = false
     @ObservationIgnored var lastNotice = UUID()
-    static let bridge = ["Rot", "Gelb", "Genehmigt", "Blau", "In Arbeit"]
-    static let colors = ["Rot", "Gelb", "Grün", "Blau", "Lila"]
+    static let bridge = ["Select", "Second", "Approved", "Review", "To Do"]
+    static let colors = ["Red", "Yellow", "Green", "Blue", "Purple"]
+    // These are literal XMP values. Keep them available for existing Adobe workflows.
+    static let germanBridge = ["Rot", "Gelb", "Genehmigt", "Blau", "In Arbeit"]
+    static let germanColors = ["Rot", "Gelb", "Grün", "Blau", "Lila"]
     init(paths: Paths = .standard, prefs: UserDefaults = .standard) {
         self.paths = paths
         self.prefs = prefs
@@ -209,7 +212,7 @@ final class Scan {
         let value = notes
         let job = DispatchWorkItem { [weak self] in
             do { try PropertyListEncoder().encode(value).write(to: url, options: .atomic) } catch {
-                DispatchQueue.main.async { self?.notify("Lokale Auswahl konnte nicht gespeichert werden.") }
+                DispatchQueue.main.async { self?.notify("Could not save your selection locally.") }
             }
         }
         notesWork = job
@@ -236,8 +239,8 @@ final class Scan {
         let dialog = NSOpenPanel()
         dialog.canChooseDirectories = true
         dialog.canChooseFiles = false
-        dialog.prompt = "Bilderordner öffnen"
-        dialog.message = "Unterordner werden mitgelesen. Lightroom-Vorschauen bleiben ausgenommen."
+        dialog.prompt = "Open Photo Folder"
+        dialog.message = "Includes subfolders and skips Lightroom previews."
         dialog.allowsMultipleSelection = false
         if dialog.runModal() == .OK, let url = dialog.url { open(url) }
     }

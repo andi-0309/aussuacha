@@ -94,7 +94,7 @@ extension Session {
             } catch {
                 DispatchQueue.main.async {
                     self?.learningReport = error.localizedDescription
-                    self?.notify("Lernen fehlgeschlagen · Gespeicherte Sterne bleiben erhalten")
+                    self?.notify("Learning failed · Saved ratings are unchanged")
                 }
             }
         }

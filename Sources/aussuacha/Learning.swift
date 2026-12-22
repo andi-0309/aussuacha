@@ -50,12 +50,24 @@ struct Prediction: Codable {
 // rating and rebuild training from it. Never synthesize a binary star label
 // for an unreviewed picture.
 extension Prediction {
+    // Older training snapshots contain display text, including combined reasons.
+    private static let legacyReasons = [
+        "Serienfavorit": "Series favorite",
+        "Serie schwach": "No strong pick in this series",
+        "Weitere Variante": "Alternate pick",
+        "Andere Aufnahme bevorzugt": "Another photo ranked higher",
+        "Persönliche Auswahl": "Personal Selection",
+        "Ähnlichen Vorschlag schon abgelehnt": "You rejected a similar AI pick",
+        "Behalten": "Keep",
+        "Zurückstellen": "No selection",
+    ]
+
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let oldStars = try c.decode(Int.self, forKey: .stars)
         let oldGeneral = try c.decode(Int.self, forKey: .generalStars)
         guard (0...5).contains(oldStars), (0...5).contains(oldGeneral) else {
-            throw LearningFailure(details: "Ungültige frühere Vorhersage.")
+            throw LearningFailure(details: "Invalid saved prediction.")
         }
         stars = oldStars > 0 ? 1 : 0
         generalStars = oldGeneral > 0 ? 1 : 0
@@ -63,6 +75,9 @@ extension Prediction {
         best = try c.decode(Bool.self, forKey: .best)
         generalBest = try c.decode(Bool.self, forKey: .generalBest)
         reason = try c.decode(String.self, forKey: .reason)
+            .components(separatedBy: " · ")
+            .map { Self.legacyReasons[$0] ?? $0 }
+            .joined(separator: " · ")
         uncertain = try c.decode(Bool.self, forKey: .uncertain)
         seriesSize = try c.decode(Int.self, forKey: .seriesSize)
         strength = try c.decodeIfPresent(Double.self, forKey: .strength) ?? Double(stars)
@@ -530,14 +545,14 @@ private struct Model: Codable {
             var reasons = [String]()
             if isSeries {
                 if i == best {
-                    reasons.append(keep ? "Serienfavorit" : "Serie schwach")
+                    reasons.append(keep ? "Series favorite" : "No strong pick in this series")
                 } else {
-                    reasons.append(keep ? "Weitere Variante" : "Andere Aufnahme bevorzugt")
+                    reasons.append(keep ? "Alternate pick" : "Another photo ranked higher")
                 }
             }
-            if keep != normal || (i == best) != (i == baseBest) { reasons.append("Persönliche Auswahl") }
-            if uncertain { reasons.append("Ähnlichen Vorschlag schon abgelehnt") }
-            if reasons.isEmpty { reasons.append(keep ? "Behalten" : "Zurückstellen") }
+            if keep != normal || (i == best) != (i == baseBest) { reasons.append("Personal Selection") }
+            if uncertain { reasons.append("You rejected a similar AI pick") }
+            if reasons.isEmpty { reasons.append(keep ? "Keep" : "No selection") }
             result[samples[i].id] = Prediction(
                 stars: stars, best: i == best, keep: keep,
                 reason: reasons.joined(separator: " · "), generalStars: normal ? 1 : 0,
@@ -598,36 +613,36 @@ private struct Comparison {
         let localUnselected = Int(training.unselected.mass) - historicZeros
         let local = localManual + localUnselected + training.confirmed + training.declined
         if training.historical > 0 {
-            let numbers = IntegerFormatStyle<Int>.number.locale(Locale(identifier: "de_DE"))
+            let numbers = IntegerFormatStyle<Int>.number.locale(Locale(identifier: "en_US"))
             let total = training.historical.formatted(numbers)
             let selected = training.historicalPicks.formatted(numbers)
-            lines.append("Frühere Auswahl · \(total) Bilder, davon \(selected) mit Sternen")
+            lines.append("Past selections · \(total) photos · \(selected) starred")
             if local == 0 {
                 lines.append(
-                    "Dein Modell ist trainiert. Mit den nächsten abgeschlossenen Ordnern vergleichst du die Treffer von allgemeiner und persönlicher Auswahl."
+                    "Your model is trained. Finish reviewing more folders to compare the default and personalized picks."
                 )
                 return lines.joined(separator: "\n")
             }
         }
-        lines.append("\(localManual) manuell · \(training.confirmed) bestätigt · \(training.declined) abgelehnt")
-        lines.append("\(localUnselected) gesehen und nicht ausgewählt (schwach gewichtet)")
+        lines.append("\(localManual) manual · \(training.confirmed) confirmed · \(training.declined) rejected")
+        lines.append("\(localUnselected) viewed but not selected (low weight)")
         if images > 0 {
             lines.append(
-                "Test mit \(images) Bildern in \(folders.count) Folgeordnern, jeweils mit dem Lernstand vor der ersten Entscheidung im Ordner."
+                "Tested on \(images) \(images == 1 ? "photo" : "photos") in \(folders.count) \(folders.count == 1 ? "folder" : "folders"). Each test uses the model from before the first rating in that folder."
             )
-            lines.append("Korrekturen bei der Auswahl allgemein \(baseErrors), persönlich \(personalErrors).")
+            lines.append("Selection errors · default \(baseErrors), personalized \(personalErrors)")
             if series > 0 {
                 lines.append(
-                    "Serientreffer allgemein \(baseMatches) von \(series), persönlich \(personalMatches) von \(series)."
+                    "Series matches · default \(baseMatches) of \(series), personalized \(personalMatches) of \(series)"
                 )
             }
         }
         if folders.count < 2 || series < 20 || images < 100 {
-            lines.append("Noch zu wenig neue Auswahlen für einen belastbaren Vergleich.")
+            lines.append("Too few new selections for a reliable comparison.")
         }
         if images > 0 {
             lines.append(
-                "Serientreffer zählen bei eindeutigen Favoriten. Angezeigte Vorschläge können die Auswahl beeinflussen."
+                "Only series with a clear favorite count. Seeing AI picks may influence your choices."
             )
         }
         return lines.joined(separator: "\n")
@@ -636,7 +651,7 @@ private struct Comparison {
 
 private struct LearningFailure: LocalizedError {
     let details: String
-    var errorDescription: String? { "Lernspeicher nicht verfügbar. " + details }
+    var errorDescription: String? { "Learning database unavailable. " + details }
 }
 
 // One transaction for a whole action, including snapshots. No original files,
@@ -747,21 +762,21 @@ final class Learner {
             for (id, row) in saved { try validate(id, row) }
             for snapshot in snapshots.values {
                 if let solo = snapshot.solo, solo.count != dimensions || !solo.allSatisfy(\.isFinite) {
-                    throw LearningFailure(details: "Unvollständige Einzelbildpräferenzen.")
+                    throw LearningFailure(details: "Incomplete preferences for individual photos.")
                 }
                 if let style = snapshot.style {
                     guard style.weights.count == dimensions, style.weights.allSatisfy(\.isFinite),
                         style.multiple.count == 4, style.multiple.allSatisfy({ (0...1).contains($0) }),
                         (0...1).contains(style.influence)
                     else {
-                        throw LearningFailure(details: "Unvollständige Serienpräferenzen.")
+                        throw LearningFailure(details: "Incomplete series preferences.")
                     }
                 }
                 guard snapshot.rating.count == dimensions, snapshot.rank.count == dimensions,
                     snapshot.rejected.sums.count == 6, snapshot.rejected.counts.count == 6,
                     snapshot.rejected.sums.allSatisfy({ $0.count == dimensions })
                 else {
-                    throw LearningFailure(details: "Unvollständiges Modell.")
+                    throw LearningFailure(details: "Incomplete model.")
                 }
             }
             rows = saved
@@ -788,7 +803,7 @@ final class Learner {
             row.verdict != .unselected || row.stars == 0,
             row.verdict == .rejected || (0...5).contains(row.stars)
         else {
-            throw LearningFailure(details: "Ungültige Bewertung oder Bildmerkmale.")
+            throw LearningFailure(details: "Invalid rating or image features.")
         }
     }
 
@@ -837,7 +852,7 @@ final class Learner {
             let predictions = (folders[first.folder] ?? live).predict(samples)
             for sample in samples {
                 guard let stars = ratings[sample.id], let prediction = predictions[sample.id] else {
-                    throw LearningFailure(details: "Unvollständige historische Serie.")
+                    throw LearningFailure(details: "Incomplete series in past selections.")
                 }
                 changes[sample.id] = Decision(
                     sample: sample, prediction: prediction, verdict: stars > 0 ? .manual : .unselected,
@@ -864,7 +879,7 @@ final class Learner {
                 continue
             }
             guard next.sample.folder == folder else {
-                throw LearningFailure(details: "Bewertung gehört zu einem anderen Ordner.")
+                throw LearningFailure(details: "This rating belongs to another folder.")
             }
             if let old, old.historical == next.historical, old.sample == next.sample, old.verdict == next.verdict,
                 old.stars == next.stars,
@@ -882,7 +897,7 @@ final class Learner {
     private func commit(_ changes: [String: Decision?], insertOnly: Bool = false) throws {
         if let failure { throw failure }
         guard !changes.isEmpty else { return }
-        guard let db else { throw LearningFailure(details: "Datenbank ist geschlossen.") }
+        guard let db else { throw LearningFailure(details: "Database is closed.") }
         var snapshots: [String: Model?] = [:]
         var touched = Set<Group>()
         for (id, row) in changes {
@@ -929,7 +944,7 @@ final class Learner {
         writer.lock()
         defer { writer.unlock() }
         if let failure { throw failure }
-        guard let db else { throw LearningFailure(details: "Datenbank ist geschlossen.") }
+        guard let db else { throw LearningFailure(details: "Database is closed.") }
         try db.transaction {
             try db.sql("DELETE FROM rows_v1")
             try db.sql("DELETE FROM models_v1")

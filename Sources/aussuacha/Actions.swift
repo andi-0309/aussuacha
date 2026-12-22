@@ -86,7 +86,7 @@ extension Session {
         } else if let next = neighbor(step) {
             select(next)
         } else {
-            notify(step == 1 ? "Letztes Bild der Ansicht" : "Erstes Bild der Ansicht")
+            notify(step == 1 ? "Last photo in view" : "First photo in view")
         }
     }
     func compareFavorite() {
@@ -95,11 +95,11 @@ extension Session {
         comparisonReturn = nil
         let group = visible.filter { $0.series == current.series && !$0.unreadable && matches($0) }
         guard group.count > 1, let index = group.firstIndex(where: { $0 === current }) else {
-            notify("Kein weiteres Bild dieser Serie sichtbar")
+            notify("No other photos in this series are visible")
             return
         }
         guard let favorite = group.first(where: { $0.prediction?.best == true }) else {
-            notify("Kein Serienfavorit sichtbar")
+            notify("Series favorite is out of view")
             return
         }
         // Route both directions through select so the previous display and
@@ -128,18 +128,18 @@ extension Session {
     func rate(_ stars: Int? = nil, reject: Bool = false) {
         guard !busy, let s = selected, panel == nil else { return }
         guard displayID == s.id else {
-            notify("Bild wird geladen …")
+            notify("Loading photo…")
             return
         }
         // Return is an explicit single-photo decision, including for a
         // previously rated frame. Batch operations still skip reviewed shots.
         if reject && s.hasRating {
-            notify("Schon bewertet · Enter oder Ziffer für Neubewertung")
+            notify("Already rated · Press Return or a number to change it")
             return
         }
         if stars == nil {
             guard let p = s.prediction, p.stars == displayedStars else {
-                notify("Noch kein sichtbarer Vorschlag")
+                notify("No AI pick shown yet")
                 return
             }
         }
@@ -147,13 +147,13 @@ extension Session {
         let value = reject ? nil : (stars ?? s.prediction?.stars)
         write(
             [Choice(s, stars: value, verdict: verdict)],
-            title: reject ? "Vorschlag abgelehnt" : "\(value ?? 0) ★ gesichert", advance: autoAdvance)
+            title: reject ? "AI pick rejected" : "\(value ?? 0) ★ saved", advance: autoAdvance)
     }
     func color(_ n: Int?) {
         guard !busy, let s = selected, displayID == s.id else { return }
         var name = n.map { labelNames[$0] } ?? ""
         if let n, let current = s.xmp.label, filterCounts.index(of: current) == n { name = "" }
-        write([Choice(s, label: name)], title: name.isEmpty ? "Farbe entfernt" : name)
+        write([Choice(s, label: name)], title: name.isEmpty ? "Color removed" : name)
     }
     func prepare(_ list: [Shot], title: String) {
         guard !busy else { return }
@@ -161,7 +161,7 @@ extension Session {
             guard let p = s.prediction, s.issue == nil, !s.hasRating else { return nil }
             return Choice(s, stars: p.stars, verdict: .confirmed)
         }
-        scope = title + (list.count == 1 ? " · 1 Bild" : " · \(list.count) Bilder")
+        scope = title + (list.count == 1 ? " · 1 photo" : " · \(list.count) photos")
         panel = .batch
     }
     func synchronize(_ list: [Shot], by offset: Int) {
@@ -178,10 +178,10 @@ extension Session {
                     && choice.shot.xmp.date == choice.edit?.date
             })
         {
-            notify("Die Korrektur ist bereits angewendet")
+            notify("Time adjustment already applied")
             return
         }
-        let title = choices.count == 1 ? "Aufnahmezeit korrigiert" : "Zeit für \(choices.count) Bilder korrigiert"
+        let title = choices.count == 1 ? "Capture time adjusted" : "Capture time adjusted for \(choices.count) photos"
         write(choices, title: title)
     }
 
@@ -268,16 +268,16 @@ extension Session {
                     if let undoing {
                         if let start, !self.matches(start), self.retainedRating !== start { self.query = Query() }
                         self.updateList(prefer: start)
-                        self.notify((undoing ? "Rückgängig · " : "Wiederholt · ") + title)
+                        self.notify((undoing ? "Undo · " : "Redo · ") + title)
                     } else {
                         self.updateList(prefer: next)
-                        self.notify(advance && next == nil ? "\(title) · Ende der Ansicht" : title)
+                        self.notify(advance && next == nil ? "\(title) · End of view" : title)
                     }
                 }
             } catch {
                 DispatchQueue.main.async {
                     self.busy = false
-                    self.problem("\(title) – Vorgang fehlgeschlagen.\n\(error.localizedDescription)") {
+                    self.problem("\(title) – Operation failed.\n\(error.localizedDescription)") {
                         self.write(choices, title: title, advance: advance, undoing: undoing)
                     }
                 }
@@ -311,7 +311,7 @@ extension Session {
                     self.notes.resetLearning()
                     self.persist(now: true)
                     self.regroup(force: true)
-                    self.notify("Persönliche Auswahl zurückgesetzt")
+                    self.notify("Personal Selection reset")
                 }
             } catch {
                 DispatchQueue.main.async {
@@ -339,7 +339,7 @@ extension Session {
                 DispatchQueue.main.async {
                     self.busy = false
                     if let old { self.open(old, restoring: id) }
-                    self.notify("Cache geleert · Lernmodell erhalten")
+                    self.notify("Cache cleared · Learned preferences kept")
                 }
             } catch {
                 DispatchQueue.main.async {

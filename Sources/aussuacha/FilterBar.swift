@@ -3,7 +3,7 @@ import SwiftUI
 /// Aggregate the XMP values for the whole folder as the session refreshes.
 /// Changing the current image or hovering over a button never scans the photos.
 struct FilterCounts: Equatable {
-    static let unlabelled = "Ohne Farbe"
+    static let unlabelled = "No color label"
     private(set) var stars = [Int](repeating: 0, count: 6)
     private(set) var colors = [Int](repeating: 0, count: 5)
     private(set) var noColor = 0
@@ -14,9 +14,9 @@ struct FilterCounts: Equatable {
         // A custom Adobe label set takes priority over the built-in sets.
         for names in [
             labelNames, Session.bridge, Session.colors,
-            ["Red", "Yellow", "Green", "Blue", "Purple"],
+            // Keep recognizing German labels in existing XMP sidecars.
+            Session.germanBridge, Session.germanColors,
             ["Auswählen", "Zweitklassig", "Bestätigt", "Überprüfen", "Aufgaben"],
-            ["Select", "Second", "Approved", "Review", "To Do"],
         ] {
             for (index, name) in names.prefix(5).enumerated() where !name.isEmpty && aliases[name] == nil {
                 aliases[name] = index
@@ -66,7 +66,7 @@ private struct CountButton<Mark: View>: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
-        let text = "\(count) \(count == 1 ? "Bild" : "Bilder") im Ordner"
+        let text = "\(count) \(count == 1 ? "photo" : "photos") in this folder"
         Button(action: choose) {
             VStack(spacing: 2) {
                 mark().frame(height: 15)
@@ -90,7 +90,7 @@ private struct CountButton<Mark: View>: View {
         .accessibilityLabel(title)
         .accessibilityValue(text)
         .accessibilityAddTraits(active ? .isSelected : [])
-        .help("\(title) · \(text)\n\(active ? "Diesen Filter entfernen" : "Nach diesem Wert filtern")")
+        .help("\(title) · \(text)\n\(active ? "Remove this filter" : "Filter by this value")")
     }
 }
 
@@ -117,12 +117,12 @@ struct FilterBar: View {
 
     private func ratings(labels: Bool) -> some View {
         HStack(spacing: 8) {
-            if labels { Text("Sterne").font(.callout.weight(.medium)).fixedSize() }
+            if labels { Text("Stars").font(.callout.weight(.medium)).fixedSize() }
             HStack(spacing: 1) {
                 ForEach(0...5, id: \.self) { i in
                     let active = model.query.stars == i
                     let title =
-                        i == 0 ? "0 Sterne und unbewertete Bilder" : "\(i) \(i == 1 ? "Stern" : "Sterne")"
+                        i == 0 ? "0 stars and unrated photos" : "\(i) \(i == 1 ? "star" : "stars")"
                     CountButton(
                         title: title, count: model.filterCounts.stars[i], active: active,
                         choose: { model.query.stars = active ? -2 : i }
@@ -145,7 +145,7 @@ struct FilterBar: View {
         let current = model.query.color
         let custom = !current.isEmpty && current != FilterCounts.unlabelled && counts.index(of: current) == nil
         return HStack(spacing: 8) {
-            if labels { Text("Farbe").font(.callout.weight(.medium)).fixedSize() }
+            if labels { Text("Color").font(.callout.weight(.medium)).fixedSize() }
             HStack(spacing: 1) {
                 CountButton(
                     title: FilterCounts.unlabelled, count: counts.noColor,
@@ -176,7 +176,7 @@ struct FilterBar: View {
             .background(Color.control, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             if !counts.other.isEmpty || custom {
                 Menu {
-                    Button("Alle Farben") { model.query.color = "" }
+                    Button("All colors") { model.query.color = "" }
                     Divider()
                     ForEach(counts.other.keys.sorted(), id: \.self) { name in
                         Button {
@@ -191,15 +191,15 @@ struct FilterBar: View {
                         .foregroundStyle(custom ? Color.appBlue : Color.primary)
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .accessibilityLabel("Weitere Farbmarkierungen")
-                .help(custom ? "Farbe · \(current)" : "Weitere XMP-Farbmarkierungen")
+                .accessibilityLabel("More color labels")
+                .help(custom ? "Color · \(current)" : "More XMP color labels")
             }
         }
     }
 
     private var cameraPicker: some View {
-        Picker("Kamera", selection: $model.query.camera) {
-            Text("Alle Kameras").tag("")
+        Picker("Camera", selection: $model.query.camera) {
+            Text("All cameras").tag("")
             ForEach(model.cameras, id: \.self) { camera in
                 Text(camera).lineLimit(1).truncationMode(.middle).tag(camera)
             }
@@ -226,23 +226,23 @@ struct FilterBar: View {
                     model.query.camera.isEmpty ? Color.clear : Color.appBlue.opacity(0.15),
                     in: RoundedRectangle(cornerRadius: 6)
                 )
-                .accessibilityLabel("Kamera")
-                .accessibilityValue(model.query.camera.isEmpty ? "Alle Kameras" : model.query.camera)
+                .accessibilityLabel("Camera")
+                .accessibilityValue(model.query.camera.isEmpty ? "All cameras" : model.query.camera)
             }
         }
-        .help(model.query.camera.isEmpty ? "Aufnahmen nach Kamera filtern" : model.query.camera)
+        .help(model.query.camera.isEmpty ? "Filter photos by camera" : model.query.camera)
     }
 
     private func ordering(compact: Bool) -> some View {
         let descendsByDefault = [Ordering.rating, .proposal, .rank].contains(model.query.sort)
         let descending = descendsByDefault != model.query.reverse
-        let hint = descending ? "Absteigend · Aufsteigend sortieren" : "Aufsteigend · Absteigend sortieren"
+        let hint = descending ? "Descending · Sort ascending" : "Ascending · Sort descending"
         return HStack(spacing: 3) {
-            Picker("Sortierung", selection: $model.query.sort) {
+            Picker("Sort by", selection: $model.query.sort) {
                 ForEach(Ordering.allCases, id: \.self) { order in Text(order.rawValue).tag(order) }
             }
             .labelsHidden().controlSize(compact ? .small : .regular)
-            .frame(width: compact ? 115 : 137).help("Sortierung wählen")
+            .frame(width: compact ? 115 : 137).help("Choose sort order")
             SymbolButton(
                 descending ? "arrow.down" : "arrow.up", hint,
                 active: model.query.reverse
@@ -251,7 +251,7 @@ struct FilterBar: View {
     }
 
     private var reset: some View {
-        SymbolButton("arrow.counterclockwise", "Filter und Sortierung zurücksetzen") {
+        SymbolButton("arrow.counterclockwise", "Reset filters and sort order") {
             model.query = Query()
         }
         .disabled(model.query == Query())
@@ -262,20 +262,20 @@ func runFilterTests(_ directory: URL) throws {
     var counts = FilterCounts()
     for (rating, label) in [
         (nil, nil), (0, "Rot"), (1, "Grün"), (2, "Genehmigt"), (3, "Approved"),
-        (4, "Green"), (5, "Gast"), (-1, "Test"),
+        (4, "Green"), (5, "Guest"), (-1, "Test"),
     ] as [(Int?, String?)] {
         counts.count(rating: rating, label: label)
     }
     guard counts.stars == [2, 1, 1, 1, 1, 1], counts.colors == [1, 0, 4, 0, 0],
-        counts.noColor == 1, counts.other == ["Gast": 1, "Test": 1],
+        counts.noColor == 1, counts.other == ["Guest": 1, "Test": 1],
         counts.matches("Genehmigt", color: "Grün"), counts.matches("Purple", color: "In Arbeit"),
-        counts.matches(nil, color: "Ohne Farbe"), counts.matches(nil, color: ""),
-        counts.matches("Gast", color: "Gast"), !counts.matches("Test", color: "Gast"),
-        !counts.matches("Rot", color: "Ohne Farbe"), !counts.matches(nil, color: "Gelb")
-    else { throw GalleryError.message("Zählung und Filterung der Ordnerwerte weichen voneinander ab.") }
-    var custom = FilterCounts(labelNames: ["Privat", "Team", "Druck", "Archiv", "Abgabe"])
-    custom.count(rating: 1, label: "Druck")
-    guard custom.colors[2] == 1, custom.matches("Grün", color: "Druck"),
-        custom.matches("Druck", color: "Approved")
-    else { throw GalleryError.message("Benutzerdefinierte Farbnamen nicht zugeordnet.") }
+        counts.matches(nil, color: "No color label"), counts.matches(nil, color: ""),
+        counts.matches("Guest", color: "Guest"), !counts.matches("Test", color: "Guest"),
+        !counts.matches("Rot", color: "No color label"), !counts.matches(nil, color: "Gelb")
+    else { throw GalleryError.message("Folder counts and filter results don’t match.") }
+    var custom = FilterCounts(labelNames: ["Private", "Team", "Print", "Archive", "Delivery"])
+    custom.count(rating: 1, label: "Print")
+    guard custom.colors[2] == 1, custom.matches("Grün", color: "Print"),
+        custom.matches("Print", color: "Approved")
+    else { throw GalleryError.message("Custom color labels weren’t mapped correctly.") }
 }

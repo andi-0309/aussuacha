@@ -139,7 +139,7 @@ private struct FilmCell: View {
     private var photoWidth: CGFloat { width - 19 }
     private var previewSize: Int { width > 225 ? 840 : 420 }
     // The EXIF dimensions already include rotation. Reserve space before
-    // decoding so neither the selection nor a neighbouring photo jumps.
+    // decoding so neither the selection nor a neighboring photo jumps.
     private var photoHeight: CGFloat {
         let info = shot.info
         let ratio = info.width > 0 && info.height > 0 ? CGFloat(info.height) / CGFloat(info.width) : 2 / 3
@@ -150,12 +150,12 @@ private struct FilmCell: View {
     private var marked: Bool { model.marked.contains(shot.id) }
     private var caption: String {
         let stars = shot.xmp.rating ?? 0
-        var parts = [shot.name, "Serie \(row.series) · \(row.position)/\(row.count)"]
-        if (1...3).contains(stars) { parts.append(stars == 1 ? "1 Stern" : "\(stars) Sterne") }
+        var parts = [shot.name, "Series \(row.series) · \(row.position)/\(row.count)"]
+        if (1...3).contains(stars) { parts.append(stars == 1 ? "1 star" : "\(stars) stars") }
         parts.append(shot.role)
         if let label = shot.xmp.label, !label.isEmpty { parts.append(label) }
-        if marked { parts.append("Markiert") }
-        if shot.issue != nil || shot.unreadable { parts.append("Lesefehler") }
+        if marked { parts.append("Marked") }
+        if shot.issue != nil || shot.unreadable { parts.append("Read error") }
         return parts.joined(separator: ", ")
     }
 
@@ -195,8 +195,8 @@ private struct FilmCell: View {
             model.select(shot, extend: flags.contains(.command), range: flags.contains(.shift))
         }
         .contextMenu {
-            Button(marked ? "Markierung lösen" : "Markieren") { model.toggleMark(shot) }
-            Button("Aus Serie lösen") { model.assignGroup([shot], together: false) }
+            Button(marked ? "Unmark" : "Mark") { model.toggleMark(shot) }
+            Button("Remove from series") { model.assignGroup([shot], together: false) }
                 .disabled((model.groups[shot.series]?.count ?? 1) == 1 || model.busy)
         }
 
@@ -247,7 +247,7 @@ private struct FilmCell: View {
                         .overlay(Circle().strokeBorder(.white.opacity(0.7), lineWidth: 0.75))
                 }
                 if stars > 0 {
-                    // Allow all five stars and a colour label at minimum width.
+                    // Allow all five stars and a color label at minimum width.
                     HStack(spacing: 1) {
                         ForEach(0..<min(stars, 5), id: \.self) { _ in
                             Image(systemName: "star.fill").resizable().scaledToFit()

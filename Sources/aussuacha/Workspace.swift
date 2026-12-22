@@ -44,19 +44,19 @@ struct Start: View {
                 Brand().scaleEffect(0.55).frame(width: 34, height: 34)
                 Text("aussuacha").font(.title3.bold())
                 Spacer()
-                SymbolButton("keyboard", "Tastatur") { model.panel = .guide }
-                SymbolButton("gearshape", "Persönliche Auswahl") { model.panel = .model }
+                SymbolButton("keyboard", "Keyboard shortcuts") { model.panel = .guide }
+                SymbolButton("gearshape", "Personal Selection") { model.panel = .model }
             }.padding(.horizontal, 18).frame(height: 52).background(Color.panel)
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     HStack {
-                        Text("Bilderordner").font(.system(size: 26, weight: .semibold))
+                        Text("Photo folders").font(.system(size: 26, weight: .semibold))
                         Spacer()
                         Button {
                             model.choose()
                         } label: {
-                            Label("Ordner öffnen", systemImage: "folder.badge.plus").padding(.horizontal, 9)
+                            Label("Open folder", systemImage: "folder.badge.plus").padding(.horizontal, 9)
                                 .padding(.vertical, 6)
                         }.buttonStyle(.borderedProminent).tint(.action).foregroundStyle(.white)
                     }
@@ -67,16 +67,16 @@ struct Start: View {
                             VStack(spacing: 15) {
                                 Image(systemName: "photo.stack").font(.system(size: 40)).foregroundStyle(
                                     Color.appBlue)
-                                Text("Sichtung starten").font(.title3.bold())
-                                Text("⌘O öffnet einen Ordner mit allen Unterordnern.").foregroundStyle(Color.fog)
+                                Text("Start reviewing").font(.title3.bold())
+                                Text("Press ⌘O to open a folder and its subfolders.").foregroundStyle(Color.fog)
                             }.frame(maxWidth: .infinity).padding(.vertical, 70).background(
                                 Color.panel, in: RoundedRectangle(cornerRadius: 10))
                         }.buttonStyle(.plain)
                     } else {
                         HStack {
-                            Text("Zuletzt geöffnet").font(.headline)
+                            Text("Recent folders").font(.headline)
                             Spacer()
-                            Button("Liste leeren") {
+                            Button("Clear list") {
                                 model.recent = []
                                 model.prefs.removeObject(forKey: "recent")
                             }.buttonStyle(.plain).foregroundStyle(Color.fog)
@@ -107,9 +107,9 @@ struct Start: View {
             }
             Divider()
             HStack {
-                Label("Lokale Analyse", systemImage: "internaldrive")
+                Label("On-device analysis", systemImage: "internaldrive")
                 Spacer()
-                Text("Unterordner eingeschlossen   ·   Lightroom-Vorschauen ausgeblendet")
+                Text("Includes subfolders   ·   Skips Lightroom previews")
             }.font(.callout).foregroundStyle(Color.fog).padding(14).background(Color.panel)
         }.background(Color(nsColor: .windowBackgroundColor))
     }
@@ -138,7 +138,7 @@ struct Workspace: View {
                 topbar
                 if !model.skippedPaths.isEmpty {
                     Label(
-                        "\(model.skippedPaths.count) Einträge nicht lesbar. Zugriffsrechte prüfen und mit ⌘R neu laden.",
+                        "Unreadable items · \(model.skippedPaths.count). Check permissions and press ⌘R to rescan.",
                         systemImage: "exclamationmark.triangle"
                     )
                     .help(model.skippedPaths.sorted().prefix(12).joined(separator: "\n"))
@@ -183,7 +183,7 @@ struct Workspace: View {
                                 Image(systemName: "xmark").font(.system(size: 14, weight: .semibold))
                                     .foregroundStyle(.white)
                                     .frame(width: 31, height: 31).background(.black.opacity(0.64), in: Circle())
-                            }.buttonStyle(.plain).padding(12).help("Vollbild verlassen · F")
+                            }.buttonStyle(.plain).padding(12).help("Exit full screen · F")
                         }
                     }
                     .onPreferenceChange(ReadoutKey.self) { readout = $0 }
@@ -193,14 +193,14 @@ struct Workspace: View {
                 ContentUnavailableView {
                     Label(
                         model.scanning
-                            ? "Ordner wird gelesen …"
-                            : model.query.active ? "Keine Treffer" : "Keine unterstützten Aufnahmen",
+                            ? "Reading folder…"
+                            : model.query.active ? "No matches" : "No supported photos",
                         systemImage: "photo.on.rectangle")
                 } actions: {
                     if model.query.active {
-                        Button("Alle anzeigen") { model.query = Query() }
+                        Button("Show all") { model.query = Query() }
                     } else if !model.scanning {
-                        Button("Anderen Ordner öffnen") { model.choose() }
+                        Button("Open another folder") { model.choose() }
                     }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.canvas)
             }
@@ -239,10 +239,10 @@ struct Workspace: View {
                             Filmstrip.clamp(CGFloat(storedFilmWidth) + value.translation.width))
                     }
             )
-            .help("Filmstreifen breiter oder schmaler ziehen · Doppelklick für Standardbreite")
+            .help("Drag to resize the filmstrip · Double-click to reset")
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Breite des Filmstreifens")
-            .accessibilityValue("\(Int(filmWidth)) Punkte")
+            .accessibilityLabel("Filmstrip width")
+            .accessibilityValue("\(Int(filmWidth)) points")
             .accessibilityAdjustableAction { direction in
                 storedFilmWidth = Double(Filmstrip.clamp(filmWidth + (direction == .increment ? 20 : -20)))
             }
@@ -259,44 +259,44 @@ struct Workspace: View {
                     model.resizeDetails((grabWidth ?? width) - v.translation.width)
                 }.onEnded { _ in grabWidth = nil }
             )
-            .help("Breite ziehen · Doppelklick zum Zurücksetzen")
+            .help("Drag to resize · Double-click to reset")
     }
     func rail(_ shot: Shot) -> some View {
         let hasFaces = shot.hasFaces
         return VStack(spacing: 8) {
             SymbolButton(
                 "arrow.up.and.down.and.arrow.left.and.right",
-                hasFaces ? "Verschiebbarer Ausschnitt · ⌘." : "Verschiebbarer Ausschnitt · Punkt oder ⌘.",
+                hasFaces ? "Pan view · ⌘." : "Pan view · Period or ⌘.",
                 active: model.inspector && (!hasFaces || model.sideCenter != nil)
             ) { model.toggleSidePan() }
             Divider().frame(width: 25)
             SymbolButton(
-                "plusminus.circle", "Automatische Belichtung · A · Zum Vergleichen V gedrückt halten",
+                "plusminus.circle", "Auto exposure · A · Hold V to compare",
                 active: model.automaticExposure
             ) {
                 model.automaticExposure.toggle()
             }
-            SymbolButton("exclamationmark.triangle", "Lichterwarnung · J", active: model.showClipping) {
+            SymbolButton("exclamationmark.triangle", "Highlight warning · J", active: model.showClipping) {
                 model.showClipping.toggle()
             }
-            SymbolButton("clock.arrow.2.circlepath", "Funkuhr abgleichen · U") { model.panel = .clock }
+            SymbolButton("clock.arrow.2.circlepath", "Sync camera clock · U") { model.panel = .clock }
             // Keep the other controls stationary as detection results arrive.
             if hasFaces {
                 Divider().frame(width: 25)
                 SymbolButton(
-                    "person.crop.rectangle.stack", "Gesichter · Punkt",
+                    "person.crop.rectangle.stack", "Faces · Period",
                     active: model.inspector && model.sideCenter == nil
                 ) { model.toggleFaces() }
-                SymbolButton("face.smiling", "Gesichtsausdruck und Schärfe", active: model.faceMarks) {
+                SymbolButton("face.smiling", "Expression and sharpness", active: model.faceMarks) {
                     model.faceMarks.toggle()
                 }
-                SymbolButton("viewfinder", "Gesichtsrahmen anzeigen", active: model.boxes) {
+                SymbolButton("viewfinder", "Show face boxes", active: model.boxes) {
                     model.boxes.toggle()
                 }
             }
             Spacer()
-            SymbolButton("keyboard", "Tastatur und Hilfe") { model.panel = .guide }
-            SymbolButton("gearshape", "Persönliche Auswahl und Einstellungen") { model.panel = .model }
+            SymbolButton("keyboard", "Keyboard shortcuts and help") { model.panel = .guide }
+            SymbolButton("gearshape", "Personal Selection and Settings") { model.panel = .model }
         }.frame(width: 42).padding(.vertical, 10)
     }
     var topbar: some View {
@@ -320,10 +320,10 @@ struct Workspace: View {
     private func navigation(compact: Bool, wide: Bool) -> some View {
         let folder = model.folder?.lastPathComponent ?? ""
         return HStack(spacing: compact ? 2 : 6) {
-            SymbolButton("house", "Zur Startseite") { model.stop() }
+            SymbolButton("house", "Home") { model.stop() }
             Menu {
-                Button("Ordner öffnen …") { model.choose() }
-                Button("Ordner neu einlesen") { model.rescan() }.disabled(!model.canRescan)
+                Button("Open folder…") { model.choose() }
+                Button("Rescan") { model.rescan() }.disabled(!model.canRescan)
                 Divider()
                 ForEach(model.recent, id: \.self) { path in
                     Button((path as NSString).abbreviatingWithTildeInPath) {
@@ -339,8 +339,8 @@ struct Workspace: View {
             }
             .menuStyle(.borderlessButton)
             .frame(width: compact ? 36 : wide ? 116 : 88)
-            .accessibilityLabel("Ordner · \(folder)")
-            .help(model.folder?.path ?? "Ordner öffnen")
+            .accessibilityLabel("Folder · \(folder)")
+            .help(model.folder?.path ?? "Open folder")
             Button {
                 model.rescan()
             } label: {
@@ -350,7 +350,7 @@ struct Workspace: View {
                     } else {
                         Image(systemName: "arrow.clockwise").fontWeight(.semibold)
                     }
-                    if wide { Text(model.reloading ? "Lese ein …" : "Neu einlesen").fontWeight(.medium) }
+                    if wide { Text(model.reloading ? "Scanning…" : "Rescan").fontWeight(.medium) }
                 }
                 .font(.system(size: 12))
                 .foregroundStyle(model.needsReload ? Color.appBlue : Color.primary)
@@ -362,10 +362,10 @@ struct Workspace: View {
                 .contentShape(Rectangle())
             }
             .fixedSize().buttonStyle(.plain)
-            .help("Ordner und Unterordner auf neue Bilder und Änderungen prüfen · ⌘R")
-            .accessibilityLabel("Ordner neu einlesen")
+            .help("Check this folder and its subfolders for changes and new photos · ⌘R")
+            .accessibilityLabel("Rescan")
             .disabled(!model.canRescan)
-            SymbolButton("sidebar.left", "Filmstreifen · Y", active: model.film) { model.film.toggle() }
+            SymbolButton("sidebar.left", "Filmstrip · Y", active: model.film) { model.film.toggle() }
         }
     }
 
@@ -381,7 +381,7 @@ struct Workspace: View {
                             model.zoom = abs(value) < 0.06 ? 1 : exp2(value)
                         }), in: -2...3
                 )
-                .frame(width: sliderWidth).controlSize(.small).help("Vergrößerung · 25 bis 800 Prozent")
+                .frame(width: sliderWidth).controlSize(.small).help("Zoom · 25% to 800%")
             } else {
                 Color.clear.frame(width: sliderWidth, height: 1)
             }
@@ -391,29 +391,29 @@ struct Workspace: View {
                 if compact {
                     Image(systemName: "arrow.down.right.and.arrow.up.left").frame(width: 30)
                 } else {
-                    Text("Einpassen").fontWeight(model.zoom == 0 ? .semibold : .regular).frame(width: 76)
+                    Text("Fit").fontWeight(model.zoom == 0 ? .semibold : .regular).frame(width: 76)
                 }
             }
             .buttonStyle(.plain)
             .frame(height: 38)
-            .accessibilityLabel("Einpassen")
-            .accessibilityValue(model.zoom == 0 ? "Aktiv" : "Inaktiv")
-            .help("Ganzes Bild einpassen")
+            .accessibilityLabel("Fit")
+            .accessibilityValue(model.zoom == 0 ? "On" : "Off")
+            .help("Fit photo to window")
             .overlay(alignment: .bottom) {
                 if model.zoom == 0 { Rectangle().frame(height: 2) }
             }
             Button {
                 if model.zoom > 0 { model.zoom = 1 } else { model.startZoom(auto: true, factor: model.preset) }
             } label: {
-                Text("\(Int(((model.zoom == 0 ? model.preset : model.zoom)*100).rounded())) %")
+                Text("\(Int(((model.zoom == 0 ? model.preset : model.zoom)*100).rounded()))%")
                     .monospacedDigit()
                     .frame(width: 46, height: 38)
             }.buttonStyle(.plain).overlay(alignment: .bottom) {
                 if model.zoom > 0 { Rectangle().frame(height: 2) }
-            }.help(model.zoom > 0 ? "Auf 100 % zurücksetzen" : "Motiv vergrößern · Leertaste")
+            }.help(model.zoom > 0 ? "Reset to 100%" : "Zoom to subject · Space")
             Menu {
                 ForEach(Session.zoomSteps, id: \.self) { step in
-                    Button("\(Int(step*100)) %") {
+                    Button("\(Int(step*100))%") {
                         model.preset = step
                         if model.zoom == 0 {
                             model.startZoom(auto: true, factor: step)
@@ -425,8 +425,8 @@ struct Workspace: View {
             } label: {
                 Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
             }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Zoomstufe wählen")
-            SymbolButton("arrow.up.left.and.arrow.down.right", "Vollbild · F") {
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Choose zoom level")
+            SymbolButton("arrow.up.left.and.arrow.down.right", "Full screen · F") {
                 NSApp.keyWindow?.toggleFullScreen(nil)
             }
             more
@@ -438,24 +438,24 @@ struct Workspace: View {
                 ProgressView(value: Double(model.analyzed), total: Double(max(1, model.total))).frame(width: 58)
                 Text(
                     model.scanning
-                        ? "Eingelesen \(model.shots.count)/\(model.total)"
-                        : "Analyse \(model.analyzed)/\(model.total)")
+                        ? "Loaded \(model.shots.count)/\(model.total)"
+                        : "Analyzing \(model.analyzed)/\(model.total)")
             } else {
-                Text(model.total == 1 ? "1 Bild" : "\(model.total) Bilder")
+                Text(model.total == 1 ? "1 photo" : "\(model.total) photos")
             }
             if model.needsReload && !model.reloading {
-                Button("Änderungen laden ⌘R") { model.rescan() }.foregroundStyle(Color.appBlue)
+                Button("Reload changes ⌘R") { model.rescan() }.foregroundStyle(Color.appBlue)
                     .disabled(!model.canRescan)
             }
-            if model.failed > 0 { Text("\(model.failed) nicht lesbar").foregroundStyle(.orange) }
-            Text("Auswahl \(model.keptCount)  ·  KI empfiehlt \(model.suggestedCount) mit 1 ★")
-                .help("Die KI bewertet alle lesbaren Fotos. Für die übrigen empfiehlt sie 0 Sterne.")
-            if !model.marked.isEmpty { Text("\(model.marked.count) markiert").foregroundStyle(Color.appBlue) }
+            if model.failed > 0 { Text("\(model.failed) unreadable").foregroundStyle(.orange) }
+            Text("\(model.keptCount) selected  ·  AI suggests 1 ★ for \(model.suggestedCount)")
+                .help("The AI reviews every readable photo and suggests 0 stars for the rest.")
+            if !model.marked.isEmpty { Text("\(model.marked.count) marked").foregroundStyle(Color.appBlue) }
             Spacer()
             if model.busy {
-                Text("Speichere …")
+                Text("Saving…")
             } else if model.reloading {
-                Text("Suche nach neuen Bildern …").foregroundStyle(Color.primary)
+                Text("Checking for new photos…").foregroundStyle(Color.primary)
             } else if !model.message.isEmpty {
                 Text(model.message).foregroundStyle(Color.primary)
             } else if let s = model.selected {
@@ -469,36 +469,36 @@ struct Workspace: View {
     }
     var more: some View {
         Menu {
-            Menu("Vorschläge übernehmen") {
-                Button("Aktuelle Serie (\(model.currentGroup.count)) …") {
-                    model.prepare(model.currentGroup, title: "Ganze Serie")
+            Menu("Apply AI suggestions") {
+                Button("Current series (\(model.currentGroup.count))…") {
+                    model.prepare(model.currentGroup, title: "Entire series")
                 }
-                Button("Markierung (\(model.marked.count)) …") {
-                    model.prepare(model.shots.filter { model.marked.contains($0.id) }, title: "Alle Markierten")
+                Button("Marked photos (\(model.marked.count))…") {
+                    model.prepare(model.shots.filter { model.marked.contains($0.id) }, title: "All marked photos")
                 }.disabled(model.marked.isEmpty)
-                Button("Sichtbare Auswahl (\(model.visible.count)) …") {
-                    model.prepare(model.visible, title: "Aktuelle Filteransicht")
+                Button("Visible photos (\(model.visible.count))…") {
+                    model.prepare(model.visible, title: "Current filter results")
                 }
             }
             Divider()
-            Button("Markierte Bilder zur Serie verbinden") {
+            Button("Group marked photos into a series") {
                 model.assignGroup(model.shots.filter { model.marked.contains($0.id) }, together: true)
             }.disabled(model.marked.count < 2)
-            Button("Aktuelle Serie auflösen") { model.assignGroup(model.currentGroup, together: false) }.disabled(
+            Button("Ungroup current series") { model.assignGroup(model.currentGroup, together: false) }.disabled(
                 model.currentGroup.count < 2)
-            Button("Automatische Gruppen wiederherstellen") {
+            Button("Restore automatic groups") {
                 model.notes.series.removeAll()
                 model.persist()
                 model.regroup(force: true)
             }
-            Button("Alle Markierungen lösen") {
+            Button("Clear all marks") {
                 model.marked.removeAll()
                 model.updateList()
             }
             Divider()
-            Toggle("Nach Bewertung weiterschalten", isOn: Bindable(model).autoAdvance)
-            Button("Persönliche Auswahl und Einstellungen …") { model.panel = .model }
-            Button("Tastatur und Hilfe …") { model.panel = .guide }
+            Toggle("Auto-advance after rating", isOn: Bindable(model).autoAdvance)
+            Button("Personal Selection and Settings…") { model.panel = .model }
+            Button("Keyboard shortcuts and help…") { model.panel = .guide }
         } label: {
             Image(systemName: "ellipsis.circle").font(.title3)
         }
@@ -515,7 +515,7 @@ struct RatingSummary: View {
                 Text(current).font(.system(size: 26, weight: .bold)).monospacedDigit().help(
                     "XMP · \(shot.role)")
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Aktuelle Bewertung").font(.system(size: 12, weight: .semibold))
+                    Text("Current rating").font(.system(size: 12, weight: .semibold))
                     HStack(spacing: 5) {
                         ForEach(1...5, id: \.self) { n in
                             Button {
@@ -529,16 +529,16 @@ struct RatingSummary: View {
                             }.buttonStyle(.plain)
                                 .help(
                                     [
-                                        "", "1 · Behalten", "2 · Auch in Schwarzweiß",
-                                        "3 · Highlight fürs Brautpaar", "4 Sterne", "5 Sterne",
-                                    ][n] + (model.autoAdvance ? " und weiter" : ""))
+                                        "", "1 · Keep", "2 · Also edit in black and white",
+                                        "3 · Highlight for the couple", "4 stars", "5 stars",
+                                    ][n] + (model.autoAdvance ? " and advance" : ""))
                         }
                         Button {
                             model.rate(0)
                         } label: {
                             Image(systemName: "xmark.circle")
                         }.buttonStyle(.plain).foregroundStyle(Color.fog).help(
-                            model.autoAdvance ? "0 Sterne und weiter" : "0 Sterne")
+                            model.autoAdvance ? "0 stars and advance" : "0 stars")
                     }
                 }
             }
@@ -550,7 +550,7 @@ struct RatingSummary: View {
                     Text(suggestionTitle).font(.system(size: 12, weight: .semibold))
                     if let p = shot.prediction {
                         HStack(spacing: 5) {
-                            Text(p.keep ? "Behalten" : "Keine Auswahl").font(
+                            Text(p.keep ? "Keep" : "No selection").font(
                                 .system(size: 15, weight: .semibold))
                             if p.uncertain { Image(systemName: "questionmark.circle") }
                         }.onChange(of: shot.id + "-\(p.stars)" + model.displayToken.uuidString, initial: true) {
@@ -558,18 +558,18 @@ struct RatingSummary: View {
                             if model.selected === shot { model.displayedStars = p.stars }
                         }
                     } else {
-                        Text(shot.unreadable ? "Nicht verfügbar" : "Analyse …")
+                        Text(shot.unreadable ? "Unavailable" : "Analyzing…")
                     }
                 }.frame(minWidth: 123, alignment: .leading)
             }.foregroundStyle(Color.appBlue).contentShape(Rectangle())
-                .help(shot.prediction?.reason ?? "Vorschlag mit Return übernehmen")
+                .help(shot.prediction?.reason ?? "Press Return to accept the AI suggestion")
         }.lineLimit(1).fixedSize()
     }
     private var suggestionTitle: String {
         if let n = shot.xmp.rating, n != 0, let next = shot.prediction?.stars, n != next {
-            return "KI · ↩  " + (n < 0 ? "×" : String(n)) + " → " + String(next) + " ★"
+            return "AI · ↩  " + (n < 0 ? "×" : String(n)) + " → " + String(next) + " ★"
         }
-        return model.scanning || model.analyzed < model.total ? "KI · vorläufig" : "KI-Vorschlag  ↩"
+        return model.scanning || model.analyzed < model.total ? "AI · Preliminary" : "AI pick  ↩"
     }
     private var current: String {
         guard let n = shot.xmp.rating else { return "–" }
@@ -585,13 +585,19 @@ struct DecisionBar: View {
         GeometryReader { area in
             let compact = area.size.width < 1160
             let gap: CGFloat = compact ? 9 : 18
+            // Equal flexible outer columns keep rating controls centered at every window size.
             HStack(spacing: gap) {
                 PhotoNotes(model: model, shot: shot, readout: readout, compact: compact)
-                    .frame(maxWidth: compact ? 500 : 590)
-                Divider().frame(height: 38)
-                colors
-                Divider().frame(height: 38)
-                RatingSummary(model: model, shot: shot)
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: gap) {
+                    Divider().frame(height: 38)
+                    colors
+                    Divider().frame(height: 38)
+                    RatingSummary(model: model, shot: shot)
+                    Divider().frame(height: 38)
+                }.fixedSize()
+                CameraSummary(shot: shot, compact: compact)
+                    .frame(minWidth: 0, maxWidth: .infinity, alignment: .trailing)
             }
             .padding(.horizontal, compact ? 12 : 20)
             .frame(width: area.size.width, height: area.size.height)
@@ -601,7 +607,7 @@ struct DecisionBar: View {
 
     private var colors: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Farbmarkierung").font(.system(size: 12, weight: .semibold))
+            Text("Color label").font(.system(size: 12, weight: .semibold))
             HStack(spacing: 6) {
                 ForEach(0..<5, id: \.self) { i in
                     Button {
@@ -627,7 +633,7 @@ struct DecisionBar: View {
                 }
                 .buttonStyle(.plain).foregroundStyle(Color.fog)
                 .disabled(shot.xmp.label?.isEmpty != false)
-                .help("Farbe entfernen · ⌘0")
+                .help("Clear color label · ⌘0")
             }
         }
         .fixedSize()

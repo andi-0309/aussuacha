@@ -47,7 +47,7 @@ private struct Sidecar: LocalizedError {
 
     static func bytes(at url: URL, writing: Bool = false) throws -> Data? {
         guard url.isFileURL, url.pathExtension.lowercased() == "xmp" else {
-            throw Sidecar(url, "Nur separate XMP-Dateien sind zulässig.")
+            throw Sidecar(url, "Only separate XMP sidecars are allowed.")
         }
         let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard fd >= 0 else {
@@ -58,14 +58,14 @@ private struct Sidecar: LocalizedError {
         defer { try? handle.close() }
         var info = stat()
         guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1 else {
-            throw Sidecar(url, "Verknüpfte oder ungültige Sidecar-Datei.")
+            throw Sidecar(url, "Linked or invalid sidecar.")
         }
         guard !writing || (info.st_mode & 0o222 != 0 && access(url.path, W_OK) == 0) else {
-            throw Sidecar(url, "Keine Schreibberechtigung.")
+            throw Sidecar(url, "No write permission.")
         }
-        guard info.st_size <= 64 * 1024 * 1024 else { throw Sidecar(url, "XMP größer als 64 MB.") }
+        guard info.st_size <= 64 * 1024 * 1024 else { throw Sidecar(url, "XMP sidecar exceeds 64 MB.") }
         let data = try handle.readToEnd() ?? Data()
-        guard info.st_size == data.count else { throw Sidecar(url, "Datei wird gerade geändert.") }
+        guard info.st_size == data.count else { throw Sidecar(url, "File is being modified.") }
         return data
     }
 }
@@ -180,7 +180,7 @@ private final class Packet: NSObject, XMLParserDelegate {
         guard let text = String(data: data, encoding: .utf8), !text.contains("<!DOCTYPE"),
             !text.contains("\0"), !text.contains("<!ENTITY")
         else {
-            throw Sidecar(url, "Unsicheres XML oder andere Kodierung als UTF-8.")
+            throw Sidecar(url, "Unsafe XML or non-UTF-8 encoding.")
         }
         if let decl = text.range(of: #"^\uFEFF?<\?xml\s+[^?]*\?>"#, options: .regularExpression) {
             let header = String(text[decl]).lowercased()
@@ -188,7 +188,7 @@ private final class Packet: NSObject, XMLParserDelegate {
                 header.range(of: #"encoding\s*=\s*['"](?:utf-8|utf8|us-ascii)['"]"#, options: .regularExpression)
                     == nil
             {
-                throw Sidecar(url, "Nur XMP in UTF-8 wird unterstützt.")
+                throw Sidecar(url, "Only UTF-8 XMP is supported.")
             }
         }
         self.text = text
@@ -199,11 +199,11 @@ private final class Packet: NSObject, XMLParserDelegate {
         parser.externalEntityResolvingPolicy = .never
         parser.delegate = self
         guard parser.parse(), parser.parserError == nil, !failed, stack.isEmpty, anchor != nil else {
-            throw Sidecar(url, "XMP beschädigt, mehrdeutig oder nicht unterstützt. Datei bleibt unverändert.")
+            throw Sidecar(url, "Damaged, ambiguous or unsupported XMP. The file is unchanged.")
         }
         if let value = fields[.rating]?.raw.trimmingCharacters(in: .whitespacesAndNewlines) {
             guard let n = Double(value), (-1...5).contains(n), n.rounded() == n else {
-                throw Sidecar(url, "Nicht unterstützte vorhandene Bewertung.")
+                throw Sidecar(url, "The existing rating is unsupported.")
             }
             state.rating = Int(n)
         }
@@ -309,7 +309,7 @@ private final class Packet: NSObject, XMLParserDelegate {
     }
 
     func updated(_ edit: XMPEdit) throws -> Data {
-        guard let anchor else { throw Sidecar(url, "RDF-Beschreibung fehlt.") }
+        guard let anchor else { throw Sidecar(url, "Missing RDF description.") }
         var scope = anchor.scope
         var replacements: [(NSRange, String)] = []
         var extra = ""
@@ -340,7 +340,7 @@ private final class Packet: NSObject, XMLParserDelegate {
             extra += "\n   \(p):\(key.rawValue)=\"\(escaped)\""
         }
         if let n = edit.rating {
-            guard (0...5).contains(n) else { throw Sidecar(url, "Ungültige Bewertung.") }
+            guard (0...5).contains(n) else { throw Sidecar(url, "Invalid rating.") }
             set(.rating, String(n))
         }
         if let label = edit.label { set(.label, label) }
@@ -374,7 +374,7 @@ private struct Copy: Codable, Equatable {
     }
     func bytes(_ url: URL) throws -> Data {
         let data = try (packed as NSData).decompressed(using: .lzfse) as Data
-        guard Data(SHA256.hash(data: data)) == digest else { throw Sidecar(url, "Sicherung beschädigt.") }
+        guard Data(SHA256.hash(data: data)) == digest else { throw Sidecar(url, "Damaged backup.") }
         return data
     }
 }
@@ -387,7 +387,7 @@ private struct Change: Codable {
 
     func verify() throws {
         guard try Sidecar.bytes(at: url, writing: true) == before?.bytes(url) else {
-            throw Sidecar(url, "Extern geändert. Ordner mit ⌘R neu einlesen.")
+            throw Sidecar(url, "Changed outside the app. Press ⌘R to rescan the folder.")
         }
     }
 
@@ -417,13 +417,13 @@ private struct Change: Codable {
                 guard fstat(old, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
                     fcopyfile(old, fd, nil, flags) == 0, fchmod(fd, info.st_mode & 0o777) == 0
                 else {
-                    throw Sidecar(url, "Dateiattribute lassen sich nicht übernehmen.")
+                    throw Sidecar(url, "Could not preserve file attributes.")
                 }
             }
             try handle.synchronize()
             try handle.close()
             guard renamex_np(temp.path, url.path, before == nil ? exclusive : swap) == 0 else {
-                throw Sidecar(url, "Atomarer Austausch fehlgeschlagen (\(String(cString: strerror(errno)))).")
+                throw Sidecar(url, "Atomic file replacement failed (\(String(cString: strerror(errno)))).")
             }
             clean = false
         } else {
@@ -435,7 +435,7 @@ private struct Change: Codable {
             // Never discard an unexpectedly exchanged third-party version.
             do {
                 guard try Sidecar.bytes(at: temp) == before.bytes(url) else {
-                    throw Sidecar(url, "Gleichzeitige externe Änderung erkannt.")
+                    throw Sidecar(url, "Another app changed the file during saving.")
                 }
                 clean = true
             } catch {
@@ -445,7 +445,7 @@ private struct Change: Codable {
                     clean = after != nil
                     throw error
                 }
-                throw Sidecar(url, "Konflikt. Vorherige Version unter \(temp.path) gesichert.")
+                throw Sidecar(url, "Conflict. Previous version saved at \(temp.path).")
             }
         }
     }
@@ -465,9 +465,9 @@ final class XMPStore {
         let fd = open(
             directory.appendingPathComponent(".xmp-lock").path,
             O_RDWR | O_CLOEXEC | O_CREAT | O_NOFOLLOW, 0o600)
-        guard fd >= 0 else { throw Sidecar(directory, "Kein Zugriff auf das XMP-Journal.") }
+        guard fd >= 0 else { throw Sidecar(directory, "Cannot access the XMP journal.") }
         defer { _ = close(fd) }
-        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw Sidecar(directory, "XMP-Journal ist belegt.") }
+        guard flock(fd, LOCK_EX | LOCK_NB) == 0 else { throw Sidecar(directory, "The XMP journal is in use.") }
         return try action()
     }
 
@@ -479,12 +479,12 @@ final class XMPStore {
                 try autoreleasepool {
                     let url = edit.url
                     guard paths.insert(url.standardizedFileURL.path.lowercased()).inserted else {
-                        throw Sidecar(url, "Mehrere Änderungen derselben Datei.")
+                        throw Sidecar(url, "Multiple edits to the same file.")
                     }
                     let data = try Sidecar.bytes(at: url, writing: true)
                     let packet = try Packet(data ?? Packet.skeleton, url)
                     guard (data == nil ? XMPState() : packet.state) == edit.expected else {
-                        throw Sidecar(url, "Extern geändert. Ordner mit ⌘R neu einlesen.")
+                        throw Sidecar(url, "Changed outside the app. Press ⌘R to rescan the folder.")
                     }
                     let replacement = try packet.updated(edit)
                     let updated = try Packet(replacement, url).state
@@ -493,7 +493,7 @@ final class XMPStore {
                         updated.date
                             == (edit.date.flatMap { CivilDate.parse(CivilDate.encode($0))?.0 }
                                 ?? edit.expected.date)
-                    else { throw Sidecar(url, "XMP-Prüfung vor dem Schreiben fehlgeschlagen.") }
+                    else { throw Sidecar(url, "XMP validation failed before saving.") }
                     states[url] = updated
                     return try Change(url: url, before: data.map(Copy.init), after: Copy(replacement))
                 }
@@ -517,7 +517,7 @@ final class XMPStore {
 
     private func commit(_ changes: [Change], states: [URL: XMPState]) throws -> XMPBatch {
         guard !fs.fileExists(atPath: journal.path) else {
-            throw Sidecar(journal, "Offene Transaktion. Wiederherstellung erforderlich.")
+            throw Sidecar(journal, "Unfinished transaction. Recovery required.")
         }
         let data = try PropertyListEncoder().encode(changes)
         try data.write(to: journal, options: .atomic)
@@ -539,7 +539,7 @@ final class XMPStore {
             } catch {
                 throw Sidecar(
                     journal,
-                    "\(failure) Rücksetzung unvollständig. Journal: \(journal.path) (\(error.localizedDescription))"
+                    "\(failure) Rollback incomplete. See the journal at \(journal.path) (\(error.localizedDescription))"
                 )
             }
             throw error
@@ -557,13 +557,13 @@ final class XMPStore {
                 guard fs.fileExists(atPath: change.url.deletingLastPathComponent().path) else {
                     throw Sidecar(
                         change.url,
-                        "Bildordner für die Wiederherstellung nicht erreichbar. Laufwerk verbinden und neu einlesen."
+                        "Photo folder unavailable for recovery. Reconnect the drive and rescan."
                     )
                 }
                 let current = try Sidecar.bytes(at: change.url)
                 if current == (try change.before?.bytes(change.url)) { continue }
                 guard current == (try change.after?.bytes(change.url)) else {
-                    throw Sidecar(change.url, "Externe Änderung nach Abbruch. Sicherung in \(journal.path).")
+                    throw Sidecar(change.url, "External change after an interrupted save. Backup at \(journal.path).")
                 }
                 try change.inverse.install()
             }

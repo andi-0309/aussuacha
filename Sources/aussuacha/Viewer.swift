@@ -90,12 +90,12 @@ private struct DisplayPhoto<Content: View>: View {
                     }
             } else if failed {
                 Label(
-                    size == 0 ? "Originalauflösung nicht verfügbar" : "Bild nicht lesbar",
+                    size == 0 ? "Full resolution unavailable" : "Can’t read photo",
                     systemImage: "exclamationmark.triangle"
                 )
                 .font(.caption).foregroundStyle(Color.appBlue)
             } else if size == 1600 || size == 0 {
-                ProgressView(size == 0 ? "Originaldetails …" : "Vorschau …").controlSize(.small)
+                ProgressView(size == 0 ? "Loading full resolution…" : "Loading preview…").controlSize(.small)
             } else {
                 Color.control
             }
@@ -191,7 +191,7 @@ private struct DisplayPhoto<Content: View>: View {
             }
         }
         // Coalesce rapid arrow key presses, including the side close-ups.
-        // Explicit 100 % requests and changes to an open RAW stay immediate.
+        // Explicit 100% requests and changes to an open RAW stay immediate.
         if (size == 0 && active) || highResolution != nil || (rawFit && image?.mode != mode) {
             work.perform()
         } else {
@@ -231,7 +231,7 @@ struct Loupe: View {
                             }.allowsHitTesting(false)
                         }
                     }
-                    .accessibilityLabel("Originaldetails \(Int((model.zoom*100).rounded())) Prozent")
+                    .accessibilityLabel("Full resolution at \(Int((model.zoom*100).rounded()))%")
                 } else {
                     fit(cg)
                 }
@@ -301,21 +301,21 @@ struct Closeups: View {
                             model.sideCenter = p
                         }, onZoom: { model.sideZoom = $0 }, onExit: { model.showFaceGrid() }
                     )
-                    .accessibilityLabel("Verschiebbarer Seitenausschnitt")
+                    .accessibilityLabel("Pan view")
                     .overlay(alignment: .bottom) {
                         HStack(spacing: 4) {
                             if !faces.isEmpty {
-                                SymbolButton("square.grid.2x2", "Zurück zu allen Gesichtern") {
+                                SymbolButton("square.grid.2x2", "Show all faces") {
                                     model.showFaceGrid()
                                 }
                                 Divider().frame(height: 16)
                             }
-                            SymbolButton("minus", "Ausschnitt verkleinern") {
+                            SymbolButton("minus", "Zoom out") {
                                 model.sideZoom = Session.zoomSteps.last { $0 < model.sideZoom - 0.001 } ?? 0.25
                             }
-                            Button("\(Int((model.sideZoom*100).rounded())) %") { model.sideZoom = 1 }
-                                .buttonStyle(.plain).monospacedDigit().frame(minWidth: 48).help("Originalgröße")
-                            SymbolButton("plus", "Ausschnitt vergrößern") {
+                            Button("\(Int((model.sideZoom*100).rounded()))%") { model.sideZoom = 1 }
+                                .buttonStyle(.plain).monospacedDigit().frame(minWidth: 48).help("Actual size")
+                            SymbolButton("plus", "Zoom in") {
                                 model.sideZoom = Session.zoomSteps.first { $0 > model.sideZoom + 0.001 } ?? 8
                             }
                         }.padding(.horizontal, 4).background(
@@ -382,7 +382,7 @@ private struct RegionSheet: View {
                     }
                 }
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel("Ausschnitt \(index+1) · \(RegionSignal(region: region).descriptionText)")
+                .accessibilityLabel("Close-up \(index+1) · \(RegionSignal(region: region).descriptionText)")
                 .accessibilityAddTraits(.isButton)
                 .contentShape(Rectangle())
                 .onTapGesture { p in

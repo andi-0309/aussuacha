@@ -130,10 +130,10 @@ extension Session {
             regroup(force: !replaced.isEmpty, prefer: shots.first { $0.source.url == current })
             scheduleCheck()
             var summary = [String]()
-            if added > 0 { summary.append(added == 1 ? "1 neues Bild" : "\(added) neue Bilder") }
-            if modified > 0 { summary.append("\(modified) aktualisiert") }
-            if removed > 0 { summary.append("\(removed) nicht mehr im Ordner") }
-            notify(summary.isEmpty ? "Ordner ist aktuell" : summary.joined(separator: " · "))
+            if added > 0 { summary.append(added == 1 ? "1 new photo" : "\(added) new photos") }
+            if modified > 0 { summary.append("\(modified) updated") }
+            if removed > 0 { summary.append("\(removed) no longer in this folder") }
+            notify(summary.isEmpty ? "Folder is up to date" : summary.joined(separator: " · "))
         }
     }
 

@@ -12,13 +12,21 @@ struct CameraInfo: Codable {
 }
 
 enum EyeStatus: String {
-    case unavailable = "Keine Augen erkannt"
-    case uncertain = "Augen unklar"
-    case open = "Augen wohl offen"
-    case mixed = "Ein Auge evtl. geschlossen"
-    case closed = "Evtl. geschlossen"
-    case visibleOpen = "Sichtbares Auge wohl offen"
-    case visibleClosed = "Sichtbares Auge evtl. geschlossen"
+    case unavailable, uncertain, open, mixed, closed, visibleOpen, visibleClosed
+
+    // Previous caches stored the German descriptions as raw values.
+    init(stored: String) {
+        switch stored {
+        case "", "Keine Augen erkannt": self = .unavailable
+        case "Augen unklar": self = .uncertain
+        case "Augen wohl offen": self = .open
+        case "Ein Auge evtl. geschlossen": self = .mixed
+        case "Evtl. geschlossen": self = .closed
+        case "Sichtbares Auge wohl offen": self = .visibleOpen
+        case "Sichtbares Auge evtl. geschlossen": self = .visibleClosed
+        default: self = EyeStatus(rawValue: stored) ?? .uncertain
+        }
+    }
 }
 
 struct Region: Codable {
@@ -30,7 +38,7 @@ struct Region: Codable {
     var eyeValue: Double? = nil
     var smile: Double? = nil
     var eyeSharpness: Double? = nil
-    var eyeStatus: EyeStatus { EyeStatus(rawValue: eyes) ?? (eyes.isEmpty ? .unavailable : .uncertain) }
+    var eyeStatus: EyeStatus { EyeStatus(stored: eyes) }
 }
 
 struct Analysis: Codable {
@@ -41,6 +49,38 @@ struct Analysis: Codable {
     var uncertain: Bool
     var descriptor: [Double] = []
     var content: Data?
+
+    // Reuse cached measurements without recomputing Vision requests or writing to disk.
+    private static let legacyHints = [
+        "Mögliche Bewegung": "Possible movement",
+        "Fokus prüfen": "Check focus",
+        "Eher weich": "Slightly soft",
+        "Klare Details": "Sharp details",
+        "Bildanalyse eingeschränkt": "Limited image analysis",
+        "Augen prüfen": "Check eyes",
+        "Mögliche Bewegungsunschärfe": "Possible motion blur",
+        "Wenig Details am Motiv": "Low subject detail",
+        "Motiv scharf": "Subject in focus",
+        "Schärfe prüfen": "Check sharpness",
+        "Mögliches Gegenlicht": "Possible backlighting",
+        "Helle Stellen prüfen": "Check highlights",
+        "Dunkle Stellen prüfen": "Check shadows",
+        "Augen wohl offen": "Eyes likely open",
+        "Mögliches Lächeln": "Possible smile",
+        "Motiv prüfen": "Check subject",
+        "Motiv hebt sich ab": "Good subject separation",
+        "Drittelaufteilung": "Rule of thirds",
+        "Zentrale Komposition": "Centered composition",
+    ]
+
+    mutating func translateLegacyHints() {
+        for i in hints.indices {
+            if let text = Self.legacyHints[hints[i]] { hints[i] = text }
+        }
+        for i in regions.indices {
+            if let text = Self.legacyHints[regions[i].hint] { regions[i].hint = text }
+        }
+    }
 
     // Compare the color layout and contrast-normalized composition, then
     // incorporate semantic distance where Vision supplied a feature print.
@@ -121,8 +161,7 @@ enum Imaging {
         let swapped = (props[kCGImagePropertyOrientation] as? Int ?? 1) >= 5
         var info: [String] = []
         func decimal(_ x: Double) -> String {
-            String(format: "%.1f", x).replacingOccurrences(of: ".0", with: "").replacingOccurrences(
-                of: ".", with: ",")
+            String(format: "%.1f", x).replacingOccurrences(of: ".0", with: "")
         }
         if let n = exif[kCGImagePropertyExifFocalLength] as? Double { info.append(decimal(n) + " mm") }
         if let n = exif[kCGImagePropertyExifFNumber] as? Double { info.append("ƒ/" + decimal(n)) }
@@ -209,10 +248,10 @@ private struct Metrics {
     var focus = 0.0, exposure = 0.0, contrast = 0.0, light = 0.0
     var directional = false
     var hint: String {
-        if directional { return "Mögliche Bewegung" }
-        if focus < 0.30 { return "Fokus prüfen" }
-        if focus < 0.50 { return "Eher weich" }
-        return "Klare Details"
+        if directional { return "Possible movement" }
+        if focus < 0.30 { return "Check focus" }
+        if focus < 0.50 { return "Slightly soft" }
+        return "Sharp details"
     }
 }
 
@@ -551,7 +590,7 @@ extension Imaging {
         guard let raster = Raster(image) else {
             return Analysis(
                 regions: [], score: 0, features: [],
-                hints: ["Bildanalyse eingeschränkt"], uncertain: true)
+                hints: ["Limited image analysis"], uncertain: true)
         }
         let handler = VNImageRequestHandler(cgImage: image)
         let subjects = findSubjects(image, raster: raster, handler: handler, source: source)
@@ -601,25 +640,25 @@ extension Imaging {
         if backlight { score += 0.03 }
         if exposure < 0.24 && !backlight { score -= 0.09 }
         var hints: [String] = []
-        if badEyes { hints.append("Augen prüfen") }
-        if motion { hints.append("Mögliche Bewegungsunschärfe") }
+        if badEyes { hints.append("Check eyes") }
+        if motion { hints.append("Possible motion blur") }
         if focus < 0.30 {
-            hints.append("Wenig Details am Motiv")
+            hints.append("Low subject detail")
         } else if focus > 0.62 {
-            hints.append("Motiv scharf")
+            hints.append("Subject in focus")
         } else {
-            hints.append("Schärfe prüfen")
+            hints.append("Check sharpness")
         }
         if backlight {
-            hints.append("Mögliches Gegenlicht")
+            hints.append("Possible backlighting")
         } else if exposure < 0.54 {
-            hints.append(light > 0.50 ? "Helle Stellen prüfen" : "Dunkle Stellen prüfen")
+            hints.append(light > 0.50 ? "Check highlights" : "Check shadows")
         }
-        if portraits && !badEyes && eyeMean != nil { hints.append("Augen wohl offen") }
-        if portraits && smile > 0.71 { hints.append("Mögliches Lächeln") }
-        if !portraits && subjects[0].uncertain { hints.append("Motiv prüfen") }
-        if separation > 0.72 { hints.append("Motiv hebt sich ab") }
-        if composition > 0.83 { hints.append(thirds > center ? "Drittelaufteilung" : "Zentrale Komposition") }
+        if portraits && !badEyes && eyeMean != nil { hints.append("Eyes likely open") }
+        if portraits && smile > 0.71 { hints.append("Possible smile") }
+        if !portraits && subjects[0].uncertain { hints.append("Check subject") }
+        if separation > 0.72 { hints.append("Good subject separation") }
+        if composition > 0.83 { hints.append(thirds > center ? "Rule of thirds" : "Centered composition") }
         let uncertain = motion || badEyes || backlight || focus < 0.44 || (portraits && eyeMean == nil)
             || people.contains { $0.uncertain }
         return Analysis(

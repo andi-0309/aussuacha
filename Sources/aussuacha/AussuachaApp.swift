@@ -10,14 +10,14 @@ import SwiftUI
                 try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
                 defer { try? FileManager.default.removeItem(at: tmp) }
                 for (title, test) in [
-                    ("XMP", runXMPTests), ("Lernmodell", runLearningTests),
-                    ("Bildanalyse", runImagingTests), ("Sichtung", runWorkflowTests),
-                    ("Unterordner", runFolderTests), ("Detailansicht", runDetailTests),
-                    ("Ampeln", runSignalTests), ("Gesichtsnote", runFaceRatingTests),
-                    ("Gesichtsanzeige", runOverlayTests),
-                    ("Zoomsteuerung", runZoomTests), ("Kameradaten", runCameraReadoutTests),
-                    ("Filter", runFilterTests), ("Vorladen", runPreloadTests), ("Belichtung", runExposureTests),
-                    ("Belichtungshinweise", runExposureNoticeTests), ("Rauschmessung", runNoiseTests),
+                    ("XMP", runXMPTests), ("Learning model", runLearningTests),
+                    ("Image analysis", runImagingTests), ("Review", runWorkflowTests),
+                    ("Subfolders", runFolderTests), ("Detail view", runDetailTests),
+                    ("Rating indicators", runSignalTests), ("Face score", runFaceRatingTests),
+                    ("Face overlay", runOverlayTests),
+                    ("Zoom controls", runZoomTests), ("Camera metadata", runCameraReadoutTests),
+                    ("Filters", runFilterTests), ("Preloading", runPreloadTests), ("Exposure", runExposureTests),
+                    ("Exposure alerts", runExposureNoticeTests), ("Noise measurement", runNoiseTests),
                 ] {
                     let dir = tmp.appending(path: title)
                     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -25,7 +25,7 @@ import SwiftUI
                     print("✓ \(title)")
                 }
             } catch {
-                fputs("Fehler: \(error)\n", stderr)
+                fputs("Error: \(error)\n", stderr)
                 exit(1)
             }
         } else {
@@ -40,7 +40,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if let m = model {
             if m.busy {
-                m.notify("Bitte Speichervorgang abwarten")
+                m.notify("Please wait for saving to finish.")
                 return .terminateCancel
             }
             m.finishLearning()
@@ -64,7 +64,7 @@ struct AussuachaApp: App {
             if Bundle.main.bundleIdentifier == "de.aussuacha.uitest" {
                 let base = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appending(path: "aussuacha-UI")
                 return Session(
-                    paths: Paths(support: base.appending(path: "Daten"), cache: base.appending(path: "Cache")))
+                    paths: Paths(support: base.appending(path: "Data"), cache: base.appending(path: "Cache")))
             }
         #endif
         return Session()
@@ -80,45 +80,45 @@ struct AussuachaApp: App {
         .defaultSize(width: 1360, height: 875)
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("Bilderordner öffnen …") { model.choose() }.keyboardShortcut("o")
-                Button("Ordner neu einlesen") { model.rescan() }
+                Button("Open folder…") { model.choose() }.keyboardShortcut("o")
+                Button("Rescan") { model.rescan() }
                     .keyboardShortcut("r").disabled(!model.canRescan)
             }
             CommandGroup(replacing: .undoRedo) {
-                Button("Rückgängig") { model.undo() }.keyboardShortcut("z").disabled(
+                Button("Undo") { model.undo() }.keyboardShortcut("z").disabled(
                     model.history.isEmpty || model.busy)
-                Button("Wiederholen") { model.undo(redo: true) }.keyboardShortcut(
+                Button("Redo") { model.undo(redo: true) }.keyboardShortcut(
                     "z", modifiers: [.command, .shift]
                 )
                 .disabled(model.future.isEmpty || model.busy)
             }
             CommandGroup(replacing: .appSettings) {
-                Button("Persönliche Auswahl …") { model.panel = .model }.keyboardShortcut(",").disabled(
+                Button("Settings…") { model.panel = .model }.keyboardShortcut(",").disabled(
                     model.busy || model.panel != nil)
             }
-            CommandMenu("Sichtung") {
-                Button("Einpassen") { model.zoom = 0 }
-                Button("100 % am Motiv") { model.startZoom(auto: true, factor: 1) }
+            CommandMenu("Review") {
+                Button("Fit") { model.zoom = 0 }
+                Button("Zoom to subject at 100%") { model.startZoom(auto: true, factor: 1) }
                 if model.selected?.hasFaces == true {
-                    Button("Gesichter") { model.toggleFaces() }
+                    Button("Faces") { model.toggleFaces() }
                 }
-                Button("Verschiebbarer Ausschnitt") { model.toggleSidePan() }
-                Toggle("Automatische Belichtung", isOn: $model.automaticExposure)
-                Toggle("Lichterwarnung", isOn: $model.showClipping)
-                Button("Filmstreifen") { model.film.toggle() }
-                Button("Mit dem Serienfavoriten vergleichen") { model.compareFavorite() }
+                Button("Pan view") { model.toggleSidePan() }
+                Toggle("Auto exposure", isOn: $model.automaticExposure)
+                Toggle("Highlight warning", isOn: $model.showClipping)
+                Button("Filmstrip") { model.film.toggle() }
+                Button("Compare with series favorite") { model.compareFavorite() }
                     .keyboardShortcut("b", modifiers: [])
-                    .help("B wechselt zum KI-Favoriten und zurück. Enter bestätigt nur das gezeigte Foto.")
+                    .help("Press B to switch to the series favorite and back. Return applies the suggestion to the displayed photo only.")
                     .disabled(model.selected == nil || model.busy || model.panel != nil)
                 Divider()
-                Button("Funkuhr abgleichen …") { model.panel = .clock }.disabled(model.selected == nil)
-                Toggle("Nach Bewertung weiterschalten", isOn: $model.autoAdvance)
-                Button("Vorschlag bestätigen") { model.rate() }
-                Button("Vorschlag ablehnen") { model.rate(reject: true) }
-                Button("Überspringen") { model.skip() }
+                Button("Sync camera clock…") { model.panel = .clock }.disabled(model.selected == nil)
+                Toggle("Auto-advance after rating", isOn: $model.autoAdvance)
+                Button("Accept AI suggestion") { model.rate() }
+                Button("Reject AI suggestion") { model.rate(reject: true) }
+                Button("Skip") { model.skip() }
             }
             CommandGroup(replacing: .help) {
-                Button("Tastatur und Hilfe") { model.panel = .guide }.keyboardShortcut("?")
+                Button("Keyboard shortcuts and help") { model.panel = .guide }.keyboardShortcut("?")
             }
         }
     }
@@ -132,7 +132,7 @@ struct Root: View {
         }
         .frame(minWidth: 1000, minHeight: 620)
         .background(Color.panel)
-        .environment(\.locale, Locale(identifier: "de_DE"))
+        .environment(\.locale, Locale(identifier: "en_US"))
         .tint(Color.appBlue)
         .navigationTitle(model.folder.map { $0.lastPathComponent + "  ·  aussuacha" } ?? "aussuacha")
         .disabled(model.busy)

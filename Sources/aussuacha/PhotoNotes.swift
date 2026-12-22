@@ -14,66 +14,32 @@ struct PhotoNotes: View {
                 ?? others.max(by: { ($0.prediction?.strength ?? -1) < ($1.prediction?.strength ?? -1) }),
             let g = alternative.analysis?.features, g.count >= 10
         else { return nil }
-        if !current.best { return "Favorit · " + alternative.name }
+        if !current.best { return "Series favorite · " + alternative.name }
         var factors = [
-            (f[0] - g[0], "mehr Motivschärfe"), (f[3] - g[3], "ausgewogenere Belichtung"),
-            (f[4] - g[4], "stärkerer Bildaufbau"), (f[7] - g[7], "mehr Motivtrennung"),
+            (f[0] - g[0], "sharper subject"), (f[3] - g[3], "more balanced exposure"),
+            (f[4] - g[4], "stronger composition"), (f[7] - g[7], "better subject separation"),
         ]
         if let lhs = FaceRating.score(shot.analysis?.regions ?? []),
             let rhs = FaceRating.score(alternative.analysis?.regions ?? [])
         {
-            factors.append((Double(lhs - rhs) / 9, "höhere Gesichtsnote"))
+            factors.append((Double(lhs - rhs) / 9, "higher face score"))
         }
         guard let (difference, label) = factors.max(by: { $0.0 < $1.0 }), difference >= 0.045
-        else { return "Enger Vergleich mit " + alternative.name }
-        return label.prefix(1).uppercased() + label.dropFirst() + " als " + alternative.source.name
+        else { return "Close match with " + alternative.name }
+        return label.prefix(1).uppercased() + label.dropFirst() + " than " + alternative.source.name
     }
     var body: some View {
-        let exif = CameraReadout(shot.info)
-        let highISO = (Int(exif.iso) ?? 0) >= ExposureNotice.highISO
-        let date = shot.date.map { WallTime.time.string(from: $0) + (shot.xmp.date == nil ? "" : " · XMP") }
-        let dimensions = shot.info.width > 0 ? "\(shot.info.width) × \(shot.info.height) px" : nil
-        let metadata = [shot.camera, shot.date.map { WallTime.stamp.string(from: $0) }, dimensions, shot.name]
-            .compactMap { $0 }.joined(separator: "\n")
-
-        HStack(spacing: compact ? 10 : 18) {
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 6) {
-                    Image(systemName: "camera").foregroundStyle(.secondary)
-                    Text(exif.model).truncationMode(.middle)
-                    if let date { Text(date).foregroundStyle(.secondary).fixedSize() }
-                }
-                .font(.system(size: 12, weight: .semibold))
-                .help(metadata)
-                HStack(spacing: compact ? 7 : 12) {
-                    if exif.hasExposureData {
-                        Text(exif.exposure)
-                        Text(exif.aperture)
-                        Text("ISO " + exif.iso)
-                            .foregroundStyle(highISO ? tint(.check) : Color.primary)
-                            .help(highISO ? "Hohe ISO · " + exif.iso : "ISO " + exif.iso)
-                        Text(exif.focalLength)
-                    } else {
-                        Text(dimensions ?? "Keine EXIF-Daten").foregroundStyle(.secondary)
-                    }
-                }
-                .font(.system(size: compact ? 13 : 15, weight: .semibold))
-                .minimumScaleFactor(0.78)
+        VStack(alignment: .leading, spacing: 6) {
+            assessment
+            if model.showOriginal {
+                Text("Original preview")
+            } else if let readout {
+                CompactExposure(model: model, notice: readout.notice, pending: readout.pending)
+            } else {
+                Text(shot.unreadable ? "No measurements" : "Measuring…").foregroundStyle(.secondary)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            Divider().frame(height: 38)
-            VStack(alignment: .leading, spacing: 6) {
-                assessment
-                if model.showOriginal {
-                    Text("Ohne Korrektur")
-                } else if let readout {
-                    CompactExposure(model: model, notice: readout.notice, pending: readout.pending)
-                } else {
-                    Text(shot.unreadable ? "Keine Messwerte" : "Messwerte …").foregroundStyle(.secondary)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .lineLimit(1).monospacedDigit().font(.system(size: 12, weight: .medium))
     }
 
@@ -89,11 +55,11 @@ struct PhotoNotes: View {
             if let issue = shot.issue {
                 Label(issue, systemImage: "exclamationmark.triangle.fill").foregroundStyle(tint(.warning))
             } else if analysis == nil {
-                Text(shot.unreadable ? "Analyse nicht verfügbar" : "Analyse läuft …")
+                Text(shot.unreadable ? "Analysis unavailable" : "Analyzing…")
             } else {
-                metric("scope", "Schärfe", focus.digits, focus.level)
+                metric("scope", "Sharpness", focus.digits, focus.level)
                 if let value = FaceRating.score(faces) {
-                    metric("faceid", "Gesicht", String(value), Signal.face(faces))
+                    metric("faceid", "Face", String(value), Signal.face(faces))
                 }
                 if check {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(tint(.check))
@@ -118,13 +84,13 @@ struct PhotoNotes: View {
     private func explanation(_ faces: [Region], focus: String, check: Bool) -> String {
         var lines = [shot.issue].compactMap { $0 }
         if let prediction = shot.prediction {
-            let action = prediction.keep ? "Behalten" : "Zurückstellen"
-            lines.append("KI · \(prediction.stars) ★ · " + action + (check ? " · Prüfen" : ""))
+            let action = prediction.keep ? "Keep" : "No selection"
+            lines.append("AI · \(prediction.stars) ★ · " + action + (check ? " · Review" : ""))
             if !prediction.reason.isEmpty && prediction.reason != action { lines.append(prediction.reason) }
         } else {
-            lines.append(shot.unreadable ? "Analyse nicht verfügbar" : "Analyse läuft …")
+            lines.append(shot.unreadable ? "Analysis unavailable" : "Analyzing…")
         }
-        if focus != "–" { lines.append("Schärfe \(focus)/9") }
+        if focus != "–" { lines.append("Sharpness \(focus)/9") }
         if !faces.isEmpty { lines.append(FaceRating.detail(faces)) }
         if let analysis = shot.analysis { lines += Self.extraHints(analysis.hints) }
         if let comparison { lines.append(comparison) }
@@ -133,8 +99,8 @@ struct PhotoNotes: View {
 
     static func extraHints(_ hints: [String]) -> [String] {
         let duplicates: Set<String> = [
-            "Motiv scharf", "Schärfe prüfen", "Wenig Details am Motiv",
-            "Augen prüfen", "Augen wohl offen", "Mögliches Lächeln",
+            "Subject in focus", "Check sharpness", "Low subject detail",
+            "Check eyes", "Eyes likely open", "Possible smile",
         ]
         return hints.filter { !duplicates.contains($0) }
     }
@@ -149,5 +115,49 @@ struct PhotoNotes: View {
                 NSColor(srgbRed: 1, green: 0.46, blue: 0.5, alpha: 1))
         default: .appBlue
         }
+    }
+}
+
+struct CameraSummary: View {
+    let shot: Shot
+    let compact: Bool
+    var body: some View {
+        let exif = CameraReadout(shot.info)
+        let highISO = (Int(exif.iso) ?? 0) >= ExposureNotice.highISO
+        let date = shot.date.map { WallTime.time.string(from: $0) + (shot.xmp.date == nil ? "" : " · XMP") }
+        let dimensions = shot.info.width > 0 ? "\(shot.info.width) × \(shot.info.height) px" : nil
+        let metadata = [shot.camera, shot.date.map { WallTime.stamp.string(from: $0) }, dimensions, shot.name]
+            .compactMap { $0 }.joined(separator: "\n")
+
+        return VStack(alignment: .trailing, spacing: 5) {
+            HStack(spacing: 6) {
+                Image(systemName: "camera").foregroundStyle(.secondary)
+                Text(exif.model).truncationMode(.middle)
+                if let date { Text(date).foregroundStyle(.secondary).fixedSize() }
+            }
+            .font(.system(size: 12, weight: .semibold))
+            .help(metadata)
+            HStack(spacing: compact ? 7 : 12) {
+                if exif.hasExposureData {
+                    Text(exif.exposure)
+                    Text(exif.aperture)
+                    Text("ISO " + exif.iso)
+                        .foregroundStyle(
+                            highISO
+                                ? Color.theme(
+                                    NSColor(srgbRed: 0.61, green: 0.31, blue: 0, alpha: 1), .systemYellow)
+                                : Color.primary
+                        )
+                        .help(highISO ? "High ISO · " + exif.iso : "ISO " + exif.iso)
+                    Text(exif.focalLength)
+                } else {
+                    Text(dimensions ?? "No EXIF data").foregroundStyle(.secondary)
+                }
+            }
+            .font(.system(size: compact ? 13 : 15, weight: .semibold))
+            .minimumScaleFactor(0.78)
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .lineLimit(1).monospacedDigit()
     }
 }

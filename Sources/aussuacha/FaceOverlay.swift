@@ -198,7 +198,7 @@ func runOverlayTests(_ directory: URL) throws {
         far.marker.y + 8 < area.height,
         far.labelPoint(in: area).y + FacePlacement.labelSize.height / 2 < area.height,
         abs(zoom.marker.x - 330) < 0.001, abs(zoom.marker.y - 268) < 0.001
-    else { throw GalleryError.message("Gesichtsmarkierung nicht am Motiv") }
+    else { throw GalleryError.message("Face marker is off the subject") }
     for size in [
         area, CGSize(width: 220, height: 420), CGSize(width: 160, height: 130), CGSize(width: 250, height: 115),
     ] {
@@ -211,7 +211,7 @@ func runOverlayTests(_ directory: URL) throws {
                     dx: -FacePlacement.labelSize.width * scale / 2,
                     dy: -FacePlacement.labelSize.height * scale / 2)
                 guard visible.contains(p.hit), visible.contains(card), !p.hit.intersects(card) else {
-                    throw GalleryError.message("Rand oder Trefferfläche der Gesichtsanzeige verdeckt")
+                    throw GalleryError.message("Face overlay edge or hit area is obscured")
                 }
             }
         }
@@ -221,6 +221,6 @@ func runOverlayTests(_ directory: URL) throws {
         picture: CGRect(x: -300, y: -100, width: 1800, height: 1200),
         viewport: CGRect(origin: .zero, size: area))
     guard partial.hit.maxX == area.width && partial.hit.maxY == area.height else {
-        throw GalleryError.message("Gesichtsmarkierung am Zoomrand abgeschnitten")
+        throw GalleryError.message("Face marker is clipped at the edge of the zoomed view")
     }
 }

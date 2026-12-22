@@ -239,10 +239,10 @@ struct ExposureNotice: Equatable {
     var highlightHelp: String {
         let condition =
             raw
-            ? "Fast weiße Stellen mit mindestens zwei gesättigten Kanälen. Hinweis ab 0,3 % der Bildfläche."
-            : "Mindestens ein Farbkanal ist gesättigt."
-        return "Lichterwarnung · J\n" + condition
-            + "\nRot vor der Korrektur, Orange zusätzlich durch die Automatik. Gemessen in der Vorschau. Im RAW kann mehr Zeichnung vorhanden sein."
+            ? "Near-white areas with at least two saturated channels. Warning at 0.3% of the frame."
+            : "At least one color channel is saturated."
+        return "Highlight warning · J\n" + condition
+            + "\nRed shows existing clipping. Orange shows additional clipping after correction. The RAW may retain more detail than this preview."
     }
     var clippingText: String {
         if mode.automatic && exposure.ev < 0 {
@@ -250,7 +250,7 @@ struct ExposureNotice: Equatable {
             if let remaining = exposure.remainingFraction {
                 return "Clipping " + before + " → " + percent(remaining)
             }
-            return "Clipping vorher " + before
+            return "Clipping before correction " + before
         }
         return "Clipping " + percent(clipped)
     }
@@ -259,33 +259,34 @@ struct ExposureNotice: Equatable {
     var clipped: Double { exposure.clippedFraction + added }
     var gain: String {
         String(
-            format: exposure.ev == 0 ? "%.1f EV" : "%+.1f EV", locale: Locale(identifier: "de_DE"), exposure.ev)
+            format: exposure.ev == 0 ? "%.1f EV" : "%+.1f EV", locale: Locale(identifier: "en_US_POSIX"),
+            exposure.ev)
     }
     var context: String {
         var labels = [String]()
         if highISO, let iso { labels.append("ISO \(iso)") }
-        labels.append(mode.automatic ? "Auto " + gain : "Auto aus")
-        if !mode.automatic && exposure.strongCorrection { labels.append("Vorschlag " + gain) }
+        labels.append(mode.automatic ? "Auto " + gain : "Auto off")
+        if !mode.automatic && exposure.strongCorrection { labels.append("Suggested " + gain) }
         return labels.joined(separator: " · ")
     }
     func sigma(_ value: Double) -> String {
-        String(format: "%.1f", locale: Locale(identifier: "de_DE"), value)
+        String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), value)
     }
     func percent(_ value: Double) -> String {
-        if value > 0 && value < 0.001 { return "< 0,1 %" }
-        return String(format: "%.1f %%", locale: Locale(identifier: "de_DE"), 100 * value)
+        if value > 0 && value < 0.001 { return "< 0.1%" }
+        return String(format: "%.1f%%", locale: Locale(identifier: "en_US_POSIX"), 100 * value)
     }
 }
 
 extension ExposureNotice {
     var noiseHelp: String {
-        guard let noise else { return "Zu wenige gleichmäßige Bereiche oder keine volle Auflösung verfügbar." }
-        let detail = "Helligkeit σ " + sigma(noise.luma) + " · Farbe σ " + sigma(noise.chroma)
-        return detail + "\nGemessen in \(noise.patches) Bereichen bei 100 %. Warnung ab σ 5."
+        guard let noise else { return "Too few flat areas or no full-resolution image available." }
+        let detail = "Luminance σ " + sigma(noise.luma) + " · Chroma σ " + sigma(noise.chroma)
+        return detail + "\nMeasured across \(noise.patches) patches at 100%. Warning at σ 5."
     }
 
     var lightHelp: String {
-        let detail = "Vorher " + percent(exposure.clippedFraction) + " · Zusätzlich " + percent(added)
+        let detail = "Before " + percent(exposure.clippedFraction) + " · Added " + percent(added)
         return clippingText + " · " + detail + "\n" + highlightHelp
     }
 }
@@ -308,7 +309,7 @@ struct CompactExposure: View {
     private var noiseWarning: Bool { notice.noise?.warning == true }
     private var exposureText: String {
         if notice.mode.automatic { return notice.gain }
-        return notice.exposure.strongCorrection ? "Aus · " + notice.gain : "Auto aus"
+        return notice.exposure.strongCorrection ? "Off · " + notice.gain : "Auto off"
     }
 
     var body: some View {
@@ -331,21 +332,21 @@ struct CompactExposure: View {
                     Image(
                         systemName: notice.exposure.strongCorrection
                             ? "exclamationmark.triangle.fill" : "plusminus.circle")
-                    Text(short && !notice.mode.automatic ? "Aus" : exposureText)
+                    Text(short && !notice.mode.automatic ? "Off" : exposureText)
                 }
             }
             .foregroundStyle(notice.exposure.strongCorrection ? amber : normal)
-            .help(notice.context + "\nAutomatische Belichtung · A. Warnung ab ±1,5 EV und ISO 3200.")
+            .help(notice.context + "\nAuto exposure · A. Warnings at ±1.5 EV and ISO 3200.")
             .accessibilityLabel(notice.context)
             HStack(spacing: 4) {
                 if noiseWarning { Image(systemName: "exclamationmark.triangle.fill") }
-                if !short { Text("Rauschen").fontWeight(.regular) }
+                if !short { Text("Noise").fontWeight(.regular) }
                 Text(noiseText)
             }
             .foregroundStyle(noiseWarning ? amber : normal)
-            .help(pending && notice.noise == nil ? "Warte auf volle Auflösung" : notice.noiseHelp)
+            .help(pending && notice.noise == nil ? "Waiting for full resolution" : notice.noiseHelp)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel((noiseWarning ? "Starkes Rauschen " : "Rauschen ") + noiseText)
+            .accessibilityLabel((noiseWarning ? "High noise " : "Noise ") + noiseText)
             Button {
                 model.showClipping.toggle()
             } label: {
@@ -376,18 +377,18 @@ func runExposureNoticeTests(_ directory: URL) throws {
     let recovered = ExposureNotice(
         exposure: PreviewExposure(ev: -0.9, clippedFraction: 0.027, addedFraction: 0, remainingFraction: 0.004),
         mode: DisplayMode(automatic: true, warnings: false), iso: nil, noise: nil, raw: true)
-    guard recovered.showHighlights, recovered.clippingText == "Clipping 2,7 % → 0,4 %"
-    else { throw GalleryError.message("Lichter vor und nach der Korrektur verwechselt.") }
+    guard recovered.showHighlights, recovered.clippingText == "Clipping 2.7% → 0.4%"
+    else { throw GalleryError.message("Incorrect before and after highlight values.") }
     guard !highlight(0.0029), highlight(0.003), highlight(0, warnings: true), highlight(0.0001, raw: false)
-    else { throw GalleryError.message("Flächenschwelle der RAW-Warnung stimmt nicht.") }
+    else { throw GalleryError.message("Unexpected RAW highlight area threshold.") }
     guard !report(nil, 0).contextWarning, !report(3199, 1.4).contextWarning, report(3200, 0).highISO,
         report(800, 1.5).contextWarning, report(6400, 2).context.contains("ISO 6400"),
-        report(nil, 1.5).gain == "+1,5 EV",
-        report(nil, 0).context == "Auto 0,0 EV",
-        report(nil, -0.9).context == "Auto -0,9 EV", !report(nil, -1.4).contextWarning,
-        report(nil, -1.5).contextWarning, report(nil, 0, automatic: false).context == "Auto aus",
-        report(nil, -1.5, automatic: false).context == "Auto aus · Vorschlag -1,5 EV",
+        report(nil, 1.5).gain == "+1.5 EV",
+        report(nil, 0).context == "Auto 0.0 EV",
+        report(nil, -0.9).context == "Auto -0.9 EV", !report(nil, -1.4).contextWarning,
+        report(nil, -1.5).contextWarning, report(nil, 0, automatic: false).context == "Auto off",
+        report(nil, -1.5, automatic: false).context == "Auto off · Suggested -1.5 EV",
         report(nil, 1.5, automatic: false).clipped == 0.02,
         abs(report(100, 1.5).clipped - 0.06) < 0.0001
-    else { throw GalleryError.message("Belichtungs- und ISO-Hinweise stimmen nicht.") }
+    else { throw GalleryError.message("Unexpected exposure or ISO warning.") }
 }

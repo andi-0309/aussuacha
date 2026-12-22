@@ -21,21 +21,21 @@ struct ClockPanel: View {
                     HStack {
                         Text(shot.name).lineLimit(1).truncationMode(.middle)
                         Spacer()
-                        Button("Einpassen") { model.zoom = 0 }
-                        Button("100 %") { model.zoom = 1 }
-                        Button("200 %") { model.zoom = 2 }
+                        Button("Fit") { model.zoom = 0 }
+                        Button("100%") { model.zoom = 1 }
+                        Button("200%") { model.zoom = 2 }
                     }.controlSize(.small).padding(.horizontal, 15).padding(.bottom, 12)
                 }.background(Color.canvas)
                 form.frame(width: 355)
             }
             Divider()
             HStack {
-                Text("Originale bleiben unverändert").foregroundStyle(Color.fog).font(.caption)
+                Text("Original files stay unchanged").foregroundStyle(Color.fog).font(.caption)
                 Spacer()
-                Button("Abbrechen") { model.panel = nil }.keyboardShortcut(.cancelAction)
+                Button("Cancel") { model.panel = nil }.keyboardShortcut(.cancelAction)
                 let valid = candidates.filter { $0.info.date != nil }
                 Button(
-                    valid.count == 1 ? "Für 1 Bild in XMP sichern" : "Für \(valid.count) Bilder in XMP sichern"
+                    valid.count == 1 ? "Save to XMP for 1 photo" : "Save to XMP for \(valid.count) photos"
                 ) {
                     if let delta { model.synchronize(valid, by: delta) }
                 }.buttonStyle(.borderedProminent).tint(.action).foregroundStyle(.white)
@@ -63,69 +63,69 @@ struct ClockPanel: View {
     var form: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Label("Funkuhr abgleichen", systemImage: "clock.arrow.2.circlepath").font(.title2.bold())
+                Label("Sync camera clock", systemImage: "clock.arrow.2.circlepath").font(.title2.bold())
                 Text(shot.camera).fontWeight(.semibold)
                 if shot.info.serial == nil {
                     Text(
-                        "Keine Seriennummer. Bei mehreren Kameras dieses Modells zuerst passende Bilder markieren."
+                        "No serial number. If you used more than one camera of this model, mark the relevant photos first."
                     )
                     .foregroundStyle(.orange).font(.callout)
                 }
                 Divider()
                 if let original = shot.info.date {
                     VStack(alignment: .leading, spacing: 5) {
-                        Label("Aufnahmezeit der Kamera", systemImage: "lock").foregroundStyle(Color.fog)
+                        Label("Camera capture time", systemImage: "lock").foregroundStyle(Color.fog)
                         Text(WallTime.stamp.string(from: original)).font(.title3.monospacedDigit())
                         if let other = shot.xmp.date {
                             Text(
-                                "XMP   \(WallTime.stamp.string(from:other))\nBisher   \(WallTime.delta(Int(other.timeIntervalSince(original))))"
+                                "XMP   \(WallTime.stamp.string(from:other))\nCurrent offset   \(WallTime.delta(Int(other.timeIntervalSince(original))))"
                             )
                             .font(.caption.monospacedDigit()).foregroundStyle(Color.fog)
                         }
                     }
                     VStack(alignment: .leading, spacing: 5) {
-                        Text("Uhrzeit auf der Funkuhr")
+                        Text("Reference clock time")
                         HStack {
                             TextField("HH:mm:ss", text: $time).focused($focus)
-                            TextField("TT.MM.JJJJ", text: $date)
+                            TextField("YYYY-MM-DD", text: $date)
                         }.font(.title3.monospacedDigit()).textFieldStyle(.roundedBorder)
                         HStack {
-                            Button("Vortag") {
+                            Button("Day before") {
                                 date = WallTime.day.string(from: original.addingTimeInterval(-86400))
                             }
-                            Button("Aufnahmetag") { date = WallTime.day.string(from: original) }
-                            Button("Folgetag") {
+                            Button("Capture date") { date = WallTime.day.string(from: original) }
+                            Button("Day after") {
                                 date = WallTime.day.string(from: original.addingTimeInterval(86400))
                             }
                         }.controlSize(.small)
                     }
-                    Picker("Geltungsbereich", selection: $subset) {
-                        Text("Ganze Kamera").tag(false)
-                        Text("Nur Markierung").tag(true)
+                    Picker("Apply to", selection: $subset) {
+                        Text("All from this camera").tag(false)
+                        Text("Marked only").tag(true)
                     }.pickerStyle(.segmented).labelsHidden()
                     let list = candidates
                     let valid = list.filter { $0.info.date != nil }
                     if model.scanning {
-                        Text("Kameradaten werden eingelesen …")
+                        Text("Reading camera metadata…")
                     } else if valid.isEmpty {
-                        Text("Keine passenden Aufnahmen.").foregroundStyle(.orange)
+                        Text("No matching photos.").foregroundStyle(.orange)
                     } else {
                         Text(
-                            "\(valid.count) \(valid.count == 1 ? "Aufnahme" : "Aufnahmen") · \(valid.filter { $0.xmp.date != nil }.count) mit XMP-Zeit"
+                            "\(valid.count) \(valid.count == 1 ? "photo" : "photos") · \(valid.filter { $0.xmp.date != nil }.count) with XMP time"
                         ).font(.callout)
                         if valid.count < list.count {
-                            Text("\(list.count-valid.count) ohne EXIF-Zeit bleiben ausgenommen.").foregroundStyle(
+                            Text("Skipped \(list.count-valid.count) without an EXIF timestamp.").foregroundStyle(
                                 .orange)
                         }
                         if valid.contains(where: { $0.issue != nil }) {
-                            Text("XMP-Fehler im Bereich. Bitte Auswahl eingrenzen.").foregroundStyle(.orange)
+                            Text("Some photos have XMP errors. Narrow the selection.").foregroundStyle(.orange)
                         }
                     }
                     if let delta {
                         Text(WallTime.delta(delta)).font(.title2.bold().monospacedDigit()).foregroundStyle(
                             Color.appBlue)
-                        if abs(delta) >= 43200 { Text("Großer Versatz. Datum prüfen.").foregroundStyle(.orange) }
-                        Text("Ausgehend von der EXIF-Zeit").font(.caption).foregroundStyle(Color.fog)
+                        if abs(delta) >= 43200 { Text("Large offset. Check the date.").foregroundStyle(.orange) }
+                        Text("Relative to the original EXIF time").font(.caption).foregroundStyle(Color.fog)
                         ForEach(Array(([shot] + valid.filter { $0 !== shot }.prefix(3)))) { s in
                             if let d = s.info.date {
                                 VStack(alignment: .leading, spacing: 3) {
@@ -137,11 +137,11 @@ struct ClockPanel: View {
                             }
                         }
                     } else {
-                        Text("Sechs Ziffern eingeben, z. B. 143215.").font(.caption).foregroundStyle(Color.fog)
+                        Text("Enter six digits, e.g. 143215.").font(.caption).foregroundStyle(Color.fog)
                     }
                 } else {
                     Text(
-                        "Diese Aufnahme enthält keine ursprüngliche EXIF-Zeit. Bitte ein anderes Referenzfoto wählen."
+                        "This photo has no original EXIF timestamp. Choose a different reference photo."
                     )
                 }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
@@ -153,13 +153,13 @@ struct BatchPanel: View {
     let model: Session
     var body: some View {
         VStack(alignment: .leading, spacing: 15) {
-            Text("Vorschläge übernehmen").font(.title2.bold())
+            Text("Apply AI suggestions").font(.title2.bold())
             Text(model.scope).font(.headline)
             if !model.skippedPaths.isEmpty {
-                Text("Einträge ohne Leserechte fehlen in dieser Auswahl.").foregroundStyle(.orange)
+                Text("This selection excludes files you don’t have permission to read.").foregroundStyle(.orange)
             }
             Text(
-                "Der Stapel übernimmt Vorschläge für Fotos ohne Sterne. Manuell gesetzte oder bereits übernommene Bewertungen bleiben erhalten."
+                "This applies suggestions to unstarred photos. Ratings you’ve already set or accepted will stay unchanged."
             )
             .foregroundStyle(Color.fog).fixedSize(horizontal: false, vertical: true)
             ScrollView {
@@ -175,11 +175,11 @@ struct BatchPanel: View {
             }.frame(height: 185)
             HStack {
                 Spacer()
-                Button("Abbrechen") { model.panel = nil }.keyboardShortcut(.cancelAction)
-                Button("\(model.bulk.count) Bewertungen speichern") {
+                Button("Cancel") { model.panel = nil }.keyboardShortcut(.cancelAction)
+                Button("Save \(model.bulk.count) \(model.bulk.count == 1 ? "rating" : "ratings")") {
                     let jobs = model.bulk
                     model.panel = nil
-                    model.write(jobs, title: "\(jobs.count) Vorschläge bestätigt")
+                    model.write(jobs, title: "Accepted \(jobs.count) \(jobs.count == 1 ? "suggestion" : "suggestions")")
                 }.disabled(model.bulk.isEmpty).buttonStyle(.borderedProminent)
             }
         }.padding(24).frame(width: 500)
@@ -190,23 +190,23 @@ struct SettingsPanel: View {
     @State private var clear = false
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
-            Text("Persönliche Auswahl").font(.title2.bold())
+            Text("Personal Selection").font(.title2.bold())
             Text(
-                "aussuacha schlägt 0 oder 1 Stern vor. Du vergibst 2 Sterne für Schwarzweiß und 3 Sterne für Highlights. Pro Motiv kommen bis zu zwei Varianten infrage."
+                "aussuacha suggests 0 or 1 star and picks up to two photos per series. Use 2 stars for black-and-white edits and 3 for highlights."
             )
             .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 7) {
                 HStack {
-                    Label("Lernstand", systemImage: "sparkles").font(.headline).foregroundStyle(Color.appBlue)
+                    Label("Learning progress", systemImage: "sparkles").font(.headline).foregroundStyle(Color.appBlue)
                     Spacer()
-                    Toggle("Persönliche Vorschläge", isOn: $model.personalized)
+                    Toggle("Personalized suggestions", isOn: $model.personalized)
                         .toggleStyle(.switch).controlSize(.small)
                         .help(
-                            "Ausgeschaltet siehst du die allgemeine Auswahl. Das Modell lernt weiter. Sterne bleiben unverändert."
+                            "Turn this off for standard suggestions. Your model keeps learning and your ratings stay the same."
                         )
                 }
                 if !model.personalized {
-                    Text("Allgemeine Vorschläge aktiv. Dein Modell lernt im Hintergrund weiter.")
+                    Text("Showing standard suggestions. Your model is still learning in the background.")
                         .font(.callout).foregroundStyle(Color.appBlue)
                 }
                 Text(model.learningReport).font(.callout).monospacedDigit()
@@ -217,16 +217,16 @@ struct SettingsPanel: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.control, in: RoundedRectangle(cornerRadius: 9))
             Text(
-                "Sterne werden sofort gespeichert. Nach der Sichtung von mindestens 95 % der lesbaren Fotos lernt aussuacha automatisch. Ungesehene und mit K übersprungene Bilder bleiben außen vor."
+                "Ratings save immediately. Once you’ve viewed 95% of the readable photos, aussuacha learns from your choices. It excludes unseen photos and those skipped with K."
             )
             .font(.callout).foregroundStyle(Color.fog).fixedSize(horizontal: false, vertical: true)
             Divider()
-            Toggle("Nach Bewertung weiterschalten", isOn: $model.autoAdvance)
+            Toggle("Auto-advance after rating", isOn: $model.autoAdvance)
                 .toggleStyle(.switch).controlSize(.small)
-                .help("Nach Sternen, Enter oder X zum nächsten Bild wechseln.")
-            Text("Farbbezeichnungen für XMP").font(.headline)
+                .help("Move to the next photo after a star rating, Return or X.")
+            Text("XMP color labels").font(.headline)
             Text(
-                "Die Texte müssen genau mit den Farbbeschriftungen in Adobe übereinstimmen. Änderungen gelten ab der nächsten Farbvergabe."
+                "Label names must match your Adobe color labels exactly. Changes apply the next time you assign a color."
             )
             .font(.callout).foregroundStyle(Color.fog)
             HStack {
@@ -238,20 +238,18 @@ struct SettingsPanel: View {
                 }
             }
             HStack {
-                Button("Bridge DE") { model.labelNames = Session.bridge }
-                Button("Lightroom DE") { model.labelNames = Session.colors }
-                Button("Englisch") { model.labelNames = ["Red", "Yellow", "Green", "Blue", "Purple"] }
-                Button("Bridge EN") { model.labelNames = ["Select", "Second", "Approved", "Review", "To Do"] }
+                Button("Bridge") { model.labelNames = Session.bridge }
+                Button("Lightroom") { model.labelNames = Session.colors }
             }.controlSize(.small)
             Divider()
             HStack {
-                Button("Cache leeren") {
+                Button("Clear cache") {
                     model.panel = nil
                     model.clearCache()
                 }
-                Button("Lernmodell zurücksetzen …", role: .destructive) { clear = true }
+                Button("Reset personal model…", role: .destructive) { clear = true }
                 Spacer()
-                Button("Fertig") {
+                Button("Done") {
                     for i in 0..<5 where model.labelNames[i].trimmingCharacters(in: .whitespaces).isEmpty {
                         model.labelNames[i] = Session.colors[i]
                     }
@@ -259,15 +257,15 @@ struct SettingsPanel: View {
                 }.keyboardShortcut(.defaultAction)
             }
         }.padding(24).frame(width: 595)
-            .alert("Persönliches Modell löschen?", isPresented: $clear) {
-                Button("Abbrechen", role: .cancel) {}
-                Button("Zurücksetzen", role: .destructive) {
+            .alert("Reset your personal model?", isPresented: $clear) {
+                Button("Cancel", role: .cancel) {}
+                Button("Reset", role: .destructive) {
                     model.panel = nil
                     model.resetModel()
                 }
             } message: {
                 Text(
-                    "Lokale Trainingsentscheidungen, Ablehnungen, Messwerte und der Rückgängig-Verlauf gehen verloren. Alle XMP-Bewertungen und Bilder bleiben erhalten."
+                    "This deletes your local training data, rejected suggestions, measurements and undo history. Your photos and XMP ratings stay intact."
                 )
             }
     }
@@ -276,32 +274,32 @@ struct SettingsPanel: View {
 struct Guide: View {
     let model: Session
     let keys = [
-        ("↩", "KI-Vorschlag übernehmen, auch bei vorhandenen Sternen"),
-        ("0 – 5  ·  ↩  ·  X", "Weiterschalten im Menü „Sichtung“ ein- oder ausschalten"),
-        ("0 – 5", "0 keine Auswahl, 1 behalten, 2 Schwarzweiß, 3 Highlight"),
-        ("6 – 9  ·  P  ·  ⌘0", "Rot, Gelb, Grün, Blau, Lila oder Farbe entfernen"),
-        ("X   ·   K", "Vorschlag ablehnen oder ohne Entscheidung überspringen"),
-        ("↑ ↓   ·   ← →", "Ohne Bewertung blättern oder zur nächsten Serie springen"),
-        ("⌘↑ ↓", "Innerhalb einer Serie blättern"),
-        ("B", "Zum sichtbaren Serienfavoriten und wieder zurück"),
-        ("A  ·  J", "Automatische Belichtung oder Lichterwarnung umschalten"),
-        ("V halten", "Unkorrigierte Vorschau ohne Lichterwarnung zeigen"),
-        ("E  ·  F", "Einpassen oder Vollbild"),
-        ("Leertaste   ·   Z", "Motiv oder Mitte vergrößern. Leertaste für kurze Prüfung halten."),
-        ("Klick   ·   Ziehen", "Eigenen Ausschnitt prüfen oder im Zoom verschieben"),
-        ("← →  ·  +  ·  −", "Im Zoom das Gesicht wechseln oder die Vergrößerung ändern"),
-        ("Y  ·  .  ·  ⌘.", "Filmstreifen, Nahaufnahmen, verschiebbarer Seitenausschnitt"),
-        ("⌥+  ·  ⌥−", "Nahaufnahmen breiter oder schmaler anzeigen"),
-        ("T  ·  ⌘Klick  ·  ⇧Klick", "Einzelbild markieren, Auswahl ergänzen oder Bereich markieren"),
-        ("⇧⌘Klick", "Ganze Motivgruppe markieren"),
-        ("U  ·  ⌘O  ·  ⌘R", "Funkuhr, Ordner öffnen oder neu einlesen"),
-        ("⌘Z   ·   ⇧⌘Z", "Letzte Änderung rückgängig machen oder wiederholen"),
+        ("↩", "Accept the AI suggestion, replacing any existing rating"),
+        ("0 – 5  ·  ↩  ·  X", "Set auto-advance for these keys in the Review menu"),
+        ("0 – 5", "0 no selection, 1 keep, 2 black and white, 3 highlight"),
+        ("6 – 9  ·  P  ·  ⌘0", "Red, yellow, green, blue, purple or clear color"),
+        ("X   ·   K", "Reject the suggestion or skip without deciding"),
+        ("↑ ↓   ·   ← →", "Browse photos without rating or jump between series"),
+        ("⌘↑ ↓", "Browse within a series"),
+        ("B", "Jump to the visible series favorite and back"),
+        ("A  ·  J", "Toggle auto exposure or highlight warnings"),
+        ("Hold V", "See the original preview without highlight warnings"),
+        ("E  ·  F", "Fit or toggle full screen"),
+        ("Space   ·   Z", "Zoom to the subject or center. Hold Space for a quick look."),
+        ("Click   ·   Drag", "Inspect a detail or pan while zoomed in"),
+        ("← →  ·  +  ·  −", "Switch faces while zoomed in or change the zoom level"),
+        ("Y  ·  .  ·  ⌘.", "Toggle the filmstrip, face close-ups or pan view"),
+        ("⌥+  ·  ⌥−", "Widen or narrow the close-up panel"),
+        ("T  ·  ⌘Click  ·  ⇧Click", "Mark one photo, add to marks or mark a range"),
+        ("⇧⌘Click", "Mark the entire series"),
+        ("U  ·  ⌘O  ·  ⌘R", "Sync camera clock, open folder or rescan"),
+        ("⌘Z   ·   ⇧⌘Z", "Undo or redo the last change"),
     ]
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Schnell sichten").font(.title2.bold())
+            Text("Quick review").font(.title2.bold())
             Text(
-                "✓ empfiehlt einen Stern. Die Zahlen 0 bis 9 zeigen Alternativen, 9 ist die beste. Gesicht und Schärfe reichen ebenfalls von 0 bis 9. Die Zahl am Gesicht bewertet Augenöffnung und Ausdruck. Der Bogen zeigt die Schärfe."
+                "✓ suggests one star. Other photos score from 0 to 9, with 9 the highest. The number by each face rates eye openness and expression. The arc shows sharpness. Both scores use the same 0–9 scale."
             ).font(.callout).fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 Grid(alignment: .leading, horizontalSpacing: 17, verticalSpacing: 9) {
@@ -319,12 +317,12 @@ struct Guide: View {
             .scrollBounceBehavior(.basedOnSize)
             Divider()
             Text(
-                "aussuacha schreibt ausschließlich XMP-Sidecars. JPEG und DNG können in Adobe abweichen. Vor einem Wechsel aktuelle Katalogdaten sichern und externe Änderungen mit ⌘R laden."
+                "aussuacha writes only to XMP sidecars. Adobe apps may handle JPEG and DNG metadata differently. Back up your catalog before switching apps and press ⌘R to load external changes."
             )
             .font(.callout).foregroundStyle(Color.fog).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
-                Button("Fertig") { model.panel = nil }.keyboardShortcut(.defaultAction)
+                Button("Done") { model.panel = nil }.keyboardShortcut(.defaultAction)
             }
         }.padding(22).frame(width: 650)
     }
@@ -333,20 +331,20 @@ struct Failure: View {
     let model: Session
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Label("Aktion nicht abgeschlossen", systemImage: "exclamationmark.triangle").font(.title2.bold())
+            Label("Couldn’t complete the action", systemImage: "exclamationmark.triangle").font(.title2.bold())
                 .foregroundStyle(.orange)
             Text(model.error).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             HStack {
-                Button("Schließen") { model.panel = nil }.keyboardShortcut(.cancelAction)
+                Button("Close") { model.panel = nil }.keyboardShortcut(.cancelAction)
                 Spacer()
                 if let folder = model.folder {
-                    Button("Neu einlesen") {
+                    Button("Rescan") {
                         model.panel = nil
                         model.open(folder, restoring: model.selected?.id)
                     }
                 }
                 if let retry = model.retry {
-                    Button("Erneut versuchen") {
+                    Button("Try again") {
                         model.panel = nil
                         retry()
                     }

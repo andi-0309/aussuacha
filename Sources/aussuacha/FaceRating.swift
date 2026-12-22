@@ -77,19 +77,19 @@ enum FaceRating {
 
     static func summary(_ regions: [Region]) -> String {
         let faces = regions.filter(\.face)
-        guard faces.count > 1 else { return "Gesicht" }
+        guard faces.count > 1 else { return "Face" }
         let flagged = faces.filter {
             $0.eyeStatus == .closed || $0.eyeStatus == .visibleClosed || $0.eyeStatus == .mixed
         }.count
-        return flagged == 0 ? "Gesichter" : "Gesichter · \(flagged) prüfen"
+        return flagged == 0 ? "Faces" : "Faces · \(flagged) to review"
     }
 
     static func detail(_ regions: [Region]) -> String {
         let faces = regions.filter(\.face)
-        let label = faces.count > 1 ? "Gesichter" : "Gesicht"
+        let label = faces.count > 1 ? "Faces" : "Face"
         guard let value = score(faces) else { return "\(label) –" }
         let measured = faces.compactMap(eye).count
-        let count = measured < faces.count ? " · \(measured) von \(faces.count)" : ""
+        let count = measured < faces.count ? " · \(measured) of \(faces.count)" : ""
         return "\(summary(faces)) · \(value)/9" + count
     }
 }

@@ -35,14 +35,14 @@ func runNoiseTests(_ directory: URL) throws {
                 width: side, height: side, bitsPerComponent: 8, bitsPerPixel: 32,
                 bytesPerRow: 4 * side, space: space, bitmapInfo: format, provider: data,
                 decode: nil, shouldInterpolate: false, intent: .defaultIntent)
-        else { throw GalleryError.message("Rauschtest – Testbild nicht verfügbar.") }
+        else { throw GalleryError.message("Noise test – Test image unavailable.") }
         return result
     }
 
     func required(_ frame: CGImage, _ name: String) throws -> NoiseMeasurement {
         guard let value = NoiseMeasurement.measure(frame),
             value.luma.isFinite, value.chroma.isFinite, value.luma >= 0, value.chroma >= 0
-        else { throw GalleryError.message("Rauschtest – Ungültige Messung für \(name).") }
+        else { throw GalleryError.message("Noise test – Invalid measurement for \(name).") }
         return value
     }
 
@@ -51,7 +51,7 @@ func runNoiseTests(_ directory: URL) throws {
             let v = 128 + sigma * n
             return (v, v, v)
         }
-        return try required(frame, "Grau mit σ = \(sigma)")
+        return try required(frame, "Gray with σ = \(sigma)")
     }
 
     let clean = try gray(0)
@@ -60,7 +60,7 @@ func runNoiseTests(_ directory: URL) throws {
     guard clean.luma < mild.luma && mild.luma < strong.luma && strong.luma > strong.chroma,
         abs(mild.luma - 2) < 0.3, abs(strong.luma - 12) < 1,
         !clean.warning, !mild.warning, strong.warning
-    else { throw GalleryError.message("Rauschtest – Helligkeitsrauschen falsch abgestuft.") }
+    else { throw GalleryError.message("Noise test – Incorrect luminance noise scale.") }
 
     let color = try image { _, _, a, b in
         // Opposing channel fluctuations keep the Rec. 709 luma almost constant.
@@ -69,9 +69,9 @@ func runNoiseTests(_ directory: URL) throws {
         let green = -(0.2126 * red + 0.0722 * blue) / 0.7152
         return (128 + red, 128 + green, 128 + blue)
     }
-    let colorful = try required(color, "Farbrauschen")
+    let colorful = try required(color, "Chroma noise")
     guard colorful.warning, colorful.chroma > strong.chroma, colorful.chroma > colorful.luma else {
-        throw GalleryError.message("Rauschtest – Farb- und Helligkeitsrauschen verwechselt.")
+        throw GalleryError.message("Noise test – Chroma and luminance noise confused.")
     }
 
     // A real boost should increase measured noise. The false-colour overlay
@@ -88,18 +88,18 @@ func runNoiseTests(_ directory: URL) throws {
         !original.warning, bright.warning, bright.luma > original.luma * 1.5,
         bright.luma == marked.luma, bright.chroma == marked.chroma,
         displayed(auto: true, full: false) == nil
-    else { throw GalleryError.message("Rauschtest – Belichtung, Warnfarben oder verkleinerte Vorschau.") }
+    else { throw GalleryError.message("Noise test – Exposure, highlight overlay or resized preview.") }
 
     let edges = try image { x, y, _, _ in
         let v = ((x + 13) / 73 + (y + 9) / 89).isMultiple(of: 2) ? 76.0 : 182.0
         return (v, v, v)
     }
     if let structure = NoiseMeasurement.measure(edges), structure.warning || structure.luma >= strong.luma {
-        throw GalleryError.message("Rauschtest – Scharfe Kanten als starkes Rauschen gewertet.")
+        throw GalleryError.message("Noise test – Sharp edges classified as heavy noise.")
     }
     let clipped = try image { _, _, _, _ in (255, 255, 255) }
     guard NoiseMeasurement.measure(clipped) == nil else {
-        throw GalleryError.message("Rauschtest – Überbelichtete Fläche hat einen Messwert.")
+        throw GalleryError.message("Noise test – Clipped area produced a measurement.")
     }
 
     // Compare the compact RAW path with the original full sRGB conversion.
@@ -110,15 +110,15 @@ func runNoiseTests(_ directory: URL) throws {
         let native = CIContext().createCGImage(ci, from: area, format: .RGBA8, colorSpace: p3),
         let opaque = color.copy(colorSpace: p3), let white = clipped.copy(colorSpace: p3),
         let crop = opaque.cropping(to: CGRect(x: 19, y: 0, width: 455, height: side))
-    else { throw GalleryError.message("Rauschtest – P3-Bilder nicht verfügbar.") }
+    else { throw GalleryError.message("Noise test – P3 images unavailable.") }
     let neutral = PreviewExposure(ev: 0, clippedFraction: 0, addedFraction: 0)
     for frame in [native, opaque, crop] {
         let sample = try required(frame, "Display P3")
         guard let full = NoiseMeasurement.measure(frame, correction: neutral),
             full.patches == sample.patches, full.luma == sample.luma, full.chroma == sample.chroma
-        else { throw GalleryError.message("Rauschtest – P3-Stichprobe weicht vom Vollbild ab.") }
+        else { throw GalleryError.message("Noise test – P3 sample differs from full frame.") }
     }
     guard NoiseMeasurement.measure(white) == nil else {
-        throw GalleryError.message("Rauschtest – Überbelichtete P3-Fläche hat einen Messwert.")
+        throw GalleryError.message("Noise test – Clipped P3 area produced a measurement.")
     }
 }

@@ -4,7 +4,7 @@ import Foundation
 func runXMPTests(_ directory: URL) throws {
     struct Failure: LocalizedError {
         let line: Int
-        var errorDescription: String? { "XMP-Test fehlgeschlagen, Zeile \(line)." }
+        var errorDescription: String? { "XMP test failed on line \(line)." }
     }
     func check(_ result: Bool, line: Int = #line) throws {
         if !result { throw Failure(line: line) }
@@ -131,5 +131,5 @@ func runXMPTests(_ directory: URL) throws {
     try check(!fs.fileExists(atPath: pending.path))
     try check(try Data(contentsOf: raw) == source)
     print(
-        "XMP ✓  Attribute, Elemente, Zeit, Entwicklung, Undo/Redo, Konflikte, Berechtigungen, Wiederherstellung")
+        "XMP ✓  Attributes, elements, time, edits, undo/redo, conflicts, permissions, recovery")
 }

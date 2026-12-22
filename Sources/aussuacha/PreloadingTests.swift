@@ -3,19 +3,19 @@ import Foundation
 
 func runPreloadTests(_ directory: URL) throws {
     func check(_ ok: Bool, _ why: String) throws {
-        if !ok { throw GalleryError.message("Vorladen – " + why) }
+        if !ok { throw GalleryError.message("Preloading – " + why) }
     }
     func wait(_ ready: () -> Bool) throws {
         let until = Date().addingTimeInterval(6)
         while !ready() {
-            try check(Date() < until, "Vorschauen oder Originale fehlen")
+            try check(Date() < until, "Missing previews or originals")
             RunLoop.main.run(until: Date().addingTimeInterval(0.01))
         }
     }
     let suite = "de.aussuacha.test." + UUID().uuidString
     let prefs = UserDefaults(suiteName: suite)!
     let session = Session(
-        paths: Paths(support: directory.appending(path: "Daten"), cache: directory.appending(path: "Cache")),
+        paths: Paths(support: directory.appending(path: "Data"), cache: directory.appending(path: "Cache")),
         prefs: prefs)
     let cache = session.cache
     defer {
@@ -52,16 +52,16 @@ func runPreloadTests(_ directory: URL) throws {
     session.select(all[6])
     try check(session.scan.jobs[all[6].id]?.queuePriority == .veryHigh
               && session.scan.jobs[all[5].id]?.queuePriority == .high
-              && session.scan.jobs[all[0].id]?.queuePriority == .normal, "Priorität der Gesichtsanalyse")
+              && session.scan.jobs[all[0].id]?.queuePriority == .normal, "Face analysis priority")
     try wait {
         [5, 7].allSatisfy { hit($0, 0, auto) != nil }
             && [3, 4, 5, 7, 8, 9].allSatisfy { hit($0, 1600, auto) != nil }
     }
-    try check(hit(1, 0, auto) == nil && hit(1, 1600, auto) == nil, "Überholter Auftrag nach Sprung")
+    try check(hit(1, 0, auto) == nil && hit(1, 1600, auto) == nil, "Stale request after jump")
     var ready: DisplayFrame?
     let op = cache.fetchDisplay(all[7].source, size: 0, mode: auto, priority: .veryHigh) { ready = $0 }
     try check(op == nil && ready != nil && ready === hit(7, 0, auto)
-              && ready?.mode == auto && ready?.exposure.ev != 0, "Entwickelte Vorschau nicht direkt verfügbar")
+              && ready?.mode == auto && ready?.exposure.ev != 0, "Developed preview not immediately available")
     session.query = Query(camera: "A", reverse: true)
     session.updateList()
     session.automaticExposure = false
@@ -69,12 +69,12 @@ func runPreloadTests(_ directory: URL) throws {
     let marked = DisplayMode(automatic: false, warnings: true)
     try wait { [4, 8].allSatisfy { hit($0, 0, marked) != nil && hit($0, 1600, marked) != nil } }
     try check(hit(5, 0, marked) == nil && hit(7, 1600, marked) == nil
-              && session.selected === all[6], "Falsche Nachbarn bei Filter oder Moduswechsel")
+              && session.selected === all[6], "Incorrect neighbors after filter or mode change")
     try check(session.displayID == nil && session.notes.seen.isEmpty && all.allSatisfy { !$0.seen },
-              "Vorladen wurde als Sichtung verbucht")
+              "Preloading counted as a view")
     session.select(all[8])
     session.didDisplay(all[8])
-    try check(session.notes.seen == [all[8].id], "Nur das sichtbare Foto darf zählen")
+    try check(session.notes.seen == [all[8].id], "Only the visible photo should count")
     // Keep an unrelated camera preview resident while loading the actual
     // RAW reduction. Neither lookup may satisfy the other or a 100% request.
     let url = directory.appending(path: "probe.nef")
@@ -86,7 +86,7 @@ func runPreloadTests(_ directory: URL) throws {
     let noise = NoiseMeasurement(luma: 2.4, chroma: 1.2, patches: 85)
     let frame = DisplayFrame(fit: corrected, original: input, exposure: exposure, noise: noise, mode: auto)
     guard let small = DisplayFrame(fitting: frame, limit: 120) else {
-        throw GalleryError.message("Verkleinerte RAW-Ansicht fehlt")
+        throw GalleryError.message("Missing fitted RAW preview")
     }
     cache.remember(small, for: source)
     let fresh = PictureCache(cache.root)
@@ -95,7 +95,7 @@ func runPreloadTests(_ directory: URL) throws {
     _ = fresh.fetchDisplay(source, size: 1600, mode: auto, priority: .normal) { embedded = $0 }
     try wait { embedded != nil }
     try check(fresh.cachedFit(source, mode: auto) == nil && fresh.restoreFit(source, mode: marked) == nil,
-              "Kameravorschau oder andere Belichtung wurde als fertige RAW-Ansicht benutzt")
+              "Camera preview or wrong exposure used as developed RAW")
     var stored: DisplayFrame?
     _ = fresh.fetchStoredFit(source, mode: auto, priority: .high) { stored = $0 }
     try wait { stored != nil }
@@ -103,14 +103,14 @@ func runPreloadTests(_ directory: URL) throws {
               && stored?.image.width == 120 && stored?.original.height == 80 && stored?.native == false
               && stored?.image !== stored?.original && stored !== embedded
               && fresh.cachedDisplay(source, size: 0, mode: auto) == nil,
-              "Belichtung, Original oder Messwerte im gespeicherten RAW-Bild vertauscht")
+              "Swapped exposure, original or measurements in stored RAW preview")
     let warnings = DisplayMode(automatic: true, warnings: true)
     try check(fresh.restoreFit(source, mode: warnings) == nil
               && fresh.restoreFit(source, mode: DisplayMode(automatic: false, warnings: false)) == nil,
-              "Lichterwarnung oder Automatik aus einem fremden Modus eingeblendet")
+              "Highlights or auto exposure from another mode")
     var immediate: DisplayFrame?
     let fromMemory = fresh.fetchStoredFit(source, mode: auto, priority: .veryHigh) { immediate = $0 }
-    try check(fromMemory == nil && immediate === stored, "RAW-Speichertreffer verzögert")
+    try check(fromMemory == nil && immediate === stored, "Delayed RAW cache hit")
     try check(Filmstrip.clamp(0) == 170 && Filmstrip.clamp(1000) == 420
-              && Filmstrip.clamp(.nan) == 196 && Filmstrip.clamp(302) == 302, "Filmstreifenbreite")
+              && Filmstrip.clamp(.nan) == 196 && Filmstrip.clamp(302) == 302, "Filmstrip width")
 }

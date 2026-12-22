@@ -101,7 +101,7 @@ struct DetailViewport: NSViewRepresentable {
             super.init(frame: .zero)
             setAccessibilityElement(true)
             setAccessibilityRole(.image)
-            setAccessibilityLabel("Detailansicht")
+            setAccessibilityLabel("Detail view")
             // Layer hosting keeps the image texture alive across drag updates.
             // No full-resolution bitmap is redrawn for each wheel tick.
             host.masksToBounds = true
@@ -191,7 +191,7 @@ struct DetailViewport: NSViewRepresentable {
             let x = Int((g.effectiveCenter.x * 100).rounded())
             let y = Int((g.effectiveCenter.y * 100).rounded())
             setAccessibilityValue(
-                "\(Int((zoom * 100).rounded())) % · Mitte \(x) %, \(y) %" + (g.map.isEmpty ? "" : " · Minikarte"))
+                "\(Int((zoom * 100).rounded()))% · Center \(x)%, \(y)%" + (g.map.isEmpty ? "" : " · Navigator"))
             if changedMap { window?.invalidateCursorRects(for: self) }
             CATransaction.begin()
             CATransaction.setDisableActions(true)
