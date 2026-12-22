@@ -31,7 +31,17 @@ struct Filmstrip: View {
                     .environment(\.filmstripWidth, width)
             }
             .scrollIndicators(.never)
-            .background(Color(nsColor: .windowBackgroundColor))
+            .background {
+                GeometryReader { bounds in
+                    Color(nsColor: .windowBackgroundColor)
+                        // A shorter window can clip the current row even if its width is unchanged.
+                        .task(id: bounds.size.height) {
+                            try? await Task.sleep(nanoseconds: 80_000_000)
+                            guard !Task.isCancelled else { return }
+                            centerSelection(reader)
+                        }
+                }
+            }
             .scrollPosition(id: $position, anchor: .center)
             .onChange(of: target, initial: true) { _, value in
                 position = value.selection
