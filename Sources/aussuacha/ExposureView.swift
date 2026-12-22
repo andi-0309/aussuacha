@@ -1,9 +1,39 @@
 import AppKit
 import SwiftUI
 
-struct DisplayMode: Hashable, Codable {
+struct DisplayMode: Equatable, Codable {
     let automatic: Bool
     let warnings: Bool
+    // Snapshot geometry on the main thread. The analysis can finish while a
+    // decoder is working, and new measurements must not reuse a provisional EV.
+    let regions: [MeteringSubject]
+
+    init(automatic: Bool, warnings: Bool, regions: [MeteringSubject] = []) {
+        self.automatic = automatic
+        self.warnings = warnings
+        self.regions = regions
+    }
+
+    func metering(_ shot: Shot) -> DisplayMode {
+        let frame = CGRect(x: 0, y: 0, width: 1, height: 1)
+        let subjects = (shot.analysis?.regions ?? []).map(MeteringSubject.init).filter {
+            $0.face || $0.rect != frame
+        }
+        return DisplayMode(automatic: automatic, warnings: warnings, regions: subjects)
+    }
+
+    func markingHighlights(_ enabled: Bool) -> DisplayMode {
+        DisplayMode(automatic: automatic, warnings: enabled, regions: regions)
+    }
+
+    fileprivate var cacheKey: String {
+        var key = "\(automatic)-\(warnings)"
+        for region in regions {
+            let r = region.rect
+            key += "|\(region.face):\(r.origin.x),\(r.origin.y),\(r.size.width),\(r.size.height)"
+        }
+        return key
+    }
 }
 
 /// A single, immutable result ties the readout and the mask to the same image.
@@ -22,7 +52,7 @@ final class DisplayFrame {
         self.original = input
         let isRAW = url.map(Imaging.isRAW) ?? false
         raw = isRAW
-        let meter = PreviewExposure.measure(input, raw: isRAW)
+        let meter = PreviewExposure.measure(input, raw: isRAW, regions: mode.regions)
         if fullSize, isRAW, let url {
             let ev = mode.automatic ? meter.ev : 0
             let developed = ev == 0 ? input : Imaging.developedRAW(url, ev: ev)
@@ -43,14 +73,16 @@ final class DisplayFrame {
         }
         native = false
         exposure = meter
-        var measured: NoiseMeasurement?
-        image = meter.render(
-            input, automatic: mode.automatic, warnings: mode.warnings, raw: isRAW,
-            sample: fullSize
-                ? { raster, curve in
-                    measured = NoiseMeasurement.measure(raster, curve: curve)
-                } : nil)
-        noise = measured
+        let rendered = meter.render(input, automatic: mode.automatic, warnings: mode.warnings, raw: isRAW)
+        image = rendered
+        if !fullSize {
+            noise = nil
+        } else if mode.warnings {
+            // Apply the same correction to clean patches. Never measure the mask.
+            noise = NoiseMeasurement.measure(input, correction: mode.automatic ? meter : nil, raw: isRAW)
+        } else {
+            noise = NoiseMeasurement.measure(rendered)
+        }
     }
     /// J only adds colour to the pixels already displayed. In particular it
     /// should never ask the RAW decoder to develop the same file a second time.
@@ -63,12 +95,12 @@ final class DisplayFrame {
         guard let (marked, summary) = actual.developed(original, adjusted: plain.image, warnings: true) else {
             return nil
         }
-        mode = DisplayMode(automatic: plain.mode.automatic, warnings: true)
+        mode = plain.mode.markingHighlights(true)
         image = marked
         self.original = original
         exposure = PreviewExposure(
             ev: value.ev, clippedFraction: summary.clippedFraction,
-            addedFraction: summary.addedFraction)
+            addedFraction: summary.addedFraction, remainingFraction: summary.remainingFraction)
         raw = true
         native = true
         noise = plain.noise
@@ -114,7 +146,7 @@ final class DisplayFrame {
 
 extension PictureCache {
     private func displayKey(_ source: Source, _ size: Int, _ mode: DisplayMode) -> NSString {
-        "\(source.id)-\(size)-\(mode.automatic)-\(mode.warnings)" as NSString
+        "\(source.id)-\(size)-\(mode.cacheKey)" as NSString
     }
     func cachedDisplay(_ source: Source, size: Int, mode: DisplayMode) -> DisplayFrame? {
         (size == 0 ? detailFrames : displayFrames).object(forKey: displayKey(source, size, mode))
@@ -181,7 +213,7 @@ extension PictureCache {
                         cost: frame.image.bytesPerRow * frame.image.height + extra)
                 }
                 if size == 0, mode.warnings, Imaging.isRAW(source.url) {
-                    let normal = DisplayMode(automatic: mode.automatic, warnings: false)
+                    let normal = mode.markingHighlights(false)
                     let base: DisplayFrame
                     if let hit = self.cachedDisplay(source, size: 0, mode: normal) {
                         base = hit
@@ -279,10 +311,17 @@ struct ExposureNotice: Equatable {
 }
 
 extension ExposureNotice {
+    var exposureHelp: String {
+        let target = mode.regions.isEmpty ? "Scene" : mode.regions.contains(where: \.face) ? "Face" : "Subject"
+        return context + "\n\(target) metering · A toggles auto exposure. Hold V to compare."
+            + "\nExposure warning at ±\(sigma(PreviewExposure.warningEV)) EV. ISO warning at \(Self.highISO)."
+    }
+
     var noiseHelp: String {
         guard let noise else { return "Too few flat areas or no full-resolution image available." }
         let detail = "Luminance σ " + sigma(noise.luma) + " · Chroma σ " + sigma(noise.chroma)
-        return detail + "\nMeasured across \(noise.patches) patches at 100%. Warning at σ 5."
+        let source = mode.automatic && exposure.ev != 0 ? "After exposure correction" : "Original exposure"
+        return detail + "\n\(source) · \(noise.patches) patches at 100%. Warning at σ 5."
     }
 
     var lightHelp: String {
@@ -307,8 +346,9 @@ struct CompactExposure: View {
         return "σ " + notice.sigma(max(noise.luma, noise.chroma))
     }
     private var noiseWarning: Bool { notice.noise?.warning == true }
-    private var exposureText: String {
-        if notice.mode.automatic { return notice.gain }
+    private func exposureText(short: Bool) -> String {
+        if notice.mode.automatic { return (short ? "" : "Auto ") + notice.gain }
+        if short { return "Off" }
         return notice.exposure.strongCorrection ? "Off · " + notice.gain : "Auto off"
     }
 
@@ -332,12 +372,12 @@ struct CompactExposure: View {
                     Image(
                         systemName: notice.exposure.strongCorrection
                             ? "exclamationmark.triangle.fill" : "plusminus.circle")
-                    Text(short && !notice.mode.automatic ? "Off" : exposureText)
+                    Text(exposureText(short: short))
                 }
             }
-            .foregroundStyle(notice.exposure.strongCorrection ? amber : normal)
-            .help(notice.context + "\nAuto exposure · A. Warnings at ±1.5 EV and ISO 3200.")
-            .accessibilityLabel(notice.context)
+            .foregroundStyle(notice.exposure.strongCorrection ? amber : notice.mode.automatic ? .appBlue : normal)
+            .help(notice.exposureHelp)
+            .accessibilityLabel(notice.exposureHelp)
             HStack(spacing: 4) {
                 if noiseWarning { Image(systemName: "exclamationmark.triangle.fill") }
                 if !short { Text("Noise").fontWeight(.regular) }
@@ -381,13 +421,15 @@ func runExposureNoticeTests(_ directory: URL) throws {
     else { throw GalleryError.message("Incorrect before and after highlight values.") }
     guard !highlight(0.0029), highlight(0.003), highlight(0, warnings: true), highlight(0.0001, raw: false)
     else { throw GalleryError.message("Unexpected RAW highlight area threshold.") }
-    guard !report(nil, 0).contextWarning, !report(3199, 1.4).contextWarning, report(3200, 0).highISO,
-        report(800, 1.5).contextWarning, report(6400, 2).context.contains("ISO 6400"),
+    guard !report(nil, 0).contextWarning, !report(3199, 1.9).contextWarning, report(3200, 0).highISO,
+        report(800, 2).contextWarning, report(6400, 2).context.contains("ISO 6400"),
+        !report(6400, 1.9).exposure.strongCorrection, report(100, 2).exposureHelp.contains("±2.0 EV"),
         report(nil, 1.5).gain == "+1.5 EV",
         report(nil, 0).context == "Auto 0.0 EV",
-        report(nil, -0.9).context == "Auto -0.9 EV", !report(nil, -1.4).contextWarning,
-        report(nil, -1.5).contextWarning, report(nil, 0, automatic: false).context == "Auto off",
-        report(nil, -1.5, automatic: false).context == "Auto off · Suggested -1.5 EV",
+        report(nil, -0.9).context == "Auto -0.9 EV", !report(nil, -1.9).contextWarning,
+        report(nil, -2).contextWarning, report(nil, 0, automatic: false).context == "Auto off",
+        report(nil, -1.9, automatic: false).context == "Auto off",
+        report(nil, -2, automatic: false).context == "Auto off · Suggested -2.0 EV",
         report(nil, 1.5, automatic: false).clipped == 0.02,
         abs(report(100, 1.5).clipped - 0.06) < 0.0001
     else { throw GalleryError.message("Unexpected exposure or ISO warning.") }

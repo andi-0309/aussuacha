@@ -6,7 +6,7 @@ final class NeighborPreload {
     private struct Window: Equatable {
         let current: String
         let neighbors: [String]
-        let mode: DisplayMode
+        let modes: [String: DisplayMode]
     }
 
     private var window: Window?
@@ -48,7 +48,10 @@ final class NeighborPreload {
             return visible.indices.contains(i) && !visible[i].unreadable ? visible[i] : nil
         }
         let mode = DisplayMode(automatic: session.automaticExposure, warnings: session.showClipping)
-        let next = Window(current: current.id, neighbors: nearby.map(\.id), mode: mode)
+        // A newly analyzed neighbor needs its own metered preview even when
+        // the selection and the global exposure switch haven't changed.
+        let modes = Dictionary(uniqueKeysWithValues: ([current] + nearby).map { ($0.id, mode.metering($0)) })
+        let next = Window(current: current.id, neighbors: nearby.map(\.id), modes: modes)
         guard next != window else { return }
         resetPriorities(session.scan)
         session.scan.jobs[current.id]?.queuePriority = .veryHigh
@@ -58,7 +61,8 @@ final class NeighborPreload {
         // in-flight neighbor as soon as the photographer navigates to it.
         previewStart?.cancel()
         detailStart?.cancel()
-        let sameMode = window?.mode == mode
+        let lastModes = window?.modes
+        func unchanged(_ id: String) -> Bool { modes[id] == lastModes?[id] }
         window = next
         let cache = session.cache
         let sources = nearby.map(\.source)
@@ -66,7 +70,7 @@ final class NeighborPreload {
         func retained(_ jobs: [String: Operation], _ keep: [Source]) -> [String: Operation] {
             jobs.filter { id, op in
                 guard !op.isFinished, !op.isCancelled else { return false }
-                guard sameMode && (id == current.id || keep.contains(where: { $0.id == id })) else {
+                guard unchanged(id) && (id == current.id || keep.contains(where: { $0.id == id })) else {
                     op.cancel()
                     return false
                 }
@@ -79,11 +83,9 @@ final class NeighborPreload {
         }
         // An in-flight reduction may move into the full-size window while
         // decoding. Promote it instead of cancelling and reopening the RAW.
-        if sameMode {
-            for source in native where Imaging.isRAW(source.url) {
-                if let op = previews[source.id], op.isExecuting && !op.isCancelled {
-                    op.queuePriority = .low
-                }
+        for source in native where unchanged(source.id) && Imaging.isRAW(source.url) {
+            if let op = previews[source.id], op.isExecuting && !op.isCancelled {
+                op.queuePriority = .low
             }
         }
         previews = retained(previews, sources)
@@ -96,6 +98,7 @@ final class NeighborPreload {
         let full = DispatchWorkItem { [weak self] in
             guard let self, self.window == next else { return }
             for source in native where self.details[source.id] == nil {
+                guard let mode = modes[source.id] else { continue }
                 self.details[source.id] = cache.fetchDisplay(
                     source, size: 0, mode: mode, priority: .low
                 ) { _ in }
@@ -107,9 +110,11 @@ final class NeighborPreload {
             guard let self, self.window == next else { return }
             // Disk reads must not wait behind any native RAW work.
             for source in sources where Imaging.isRAW(source.url) && self.stored[source.id] == nil {
+                guard let mode = modes[source.id] else { continue }
                 self.stored[source.id] = cache.fetchStoredFit(source, mode: mode, priority: .low) { _ in }
             }
             for source in fits where self.previews[source.id] == nil {
+                guard let mode = modes[source.id] else { continue }
                 let raw = Imaging.isRAW(source.url)
                 self.previews[source.id] = cache.fetchDisplay(
                     source, size: raw ? 0 : 1600, mode: mode, priority: .veryLow, fitOnly: raw

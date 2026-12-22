@@ -16,31 +16,38 @@ struct NoiseMeasurement: Codable, Equatable {
         (2 * index + 1) * span / (2 * count) - patchSize / 2
     }
 
-    /// Keep native pixels in the patches. Resizing the whole photograph would
-    /// average away the very fluctuations that we want to measure.
-    static func measure(_ image: CGImage, correction: PreviewExposure? = nil) -> NoiseMeasurement? {
-        let exposure = correction ?? PreviewExposure(ev: 0, clippedFraction: 0, addedFraction: 0)
-        let input = correction == nil ? nativeSamples(image) ?? image : image
-        var result: NoiseMeasurement?
-        _ = exposure.render(input, automatic: true, warnings: false) { raster, table in
-            result = measure(raster, curve: table)
-        }
-        return result
+    /// Pass the actual developed frame, before drawing any highlight overlay.
+    /// If only the original is available, render the same correction on its
+    /// unscaled patches first. A RAW development must never receive gain twice.
+    static func measure(
+        _ image: CGImage, correction: PreviewExposure? = nil, raw: Bool = false
+    ) -> NoiseMeasurement? {
+        let samples = nativeSamples(image) ?? image
+        let adjusted = correction?.render(samples, automatic: true, warnings: false, raw: raw) ?? samples
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+            let raster = CGContext(
+                data: nil, width: adjusted.width, height: adjusted.height, bitsPerComponent: 8,
+                bytesPerRow: 0, space: space,
+                bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue)
+        else { return nil }
+        raster.interpolationQuality = .none
+        raster.setBlendMode(.copy)
+        raster.draw(adjusted, in: CGRect(x: 0, y: 0, width: adjusted.width, height: adjusted.height))
+        return measure(raster)
     }
 
-    /// Gather the decoder's original P3 samples without scaling. The existing
-    /// renderer converts just this 320 × 320 grid to sRGB in one operation.
+    /// Gather native patches into a 320 × 320 grid, preserving the original
+    /// channel layout and profile. Also accept the renderer's BGRA output.
     private static func nativeSamples(_ image: CGImage) -> CGImage? {
         let side = patchSize * gridLimit
         let stride = image.bytesPerRow
         let order = image.bitmapInfo.intersection(.byteOrderMask)
         guard image.width >= side, image.height >= side,
             image.bitsPerComponent == 8, image.bitsPerPixel == 32, image.decode == nil,
-            order.isEmpty || order == .byteOrder32Big,
-            [.premultipliedLast, .noneSkipLast, .last].contains(image.alphaInfo),
-            let space = image.colorSpace, space.name == CGColorSpace.displayP3,
+            order.isEmpty || order == .byteOrder32Big || order == .byteOrder32Little,
+            let space = image.colorSpace, space.model == .rgb,
             let bytes = image.dataProvider?.data, let source = CFDataGetBytePtr(bytes),
-            stride / 4 >= image.width, CFDataGetLength(bytes) / stride == image.height,
+            stride / 4 >= image.width, CFDataGetLength(bytes) == stride * image.height,
             let samples = CFDataCreateMutable(nil, side * side * 4)
         else { return nil }
         defer { withExtendedLifetime(bytes) {} }
@@ -65,9 +72,8 @@ struct NoiseMeasurement: Codable, Equatable {
             decode: nil, shouldInterpolate: false, intent: image.renderingIntent)
     }
 
-    /// The sRGB bitmap is BGRA in memory. Sample it in place before the
-    /// optional overlay, converting only the selected pixels with the same LUT.
-    static func measure(_ ctx: CGContext, curve: [UInt8]) -> NoiseMeasurement? {
+    /// Measure only the final sRGB values, including for the clipping test.
+    private static func measure(_ ctx: CGContext) -> NoiseMeasurement? {
         let n = patchSize
         let cols = min(gridLimit, ctx.width / n)
         let rows = min(gridLimit, ctx.height / n)
@@ -85,16 +91,11 @@ struct NoiseMeasurement: Codable, Equatable {
                     let p = data.advanced(by: offset + y * ctx.bytesPerRow)
                     for x in 0..<n {
                         let i = x * 4
-                        let peak = max(p[i], p[i + 1], p[i + 2])
-                        let start = Int(peak) * 256
-                        func adjusted(_ v: UInt8) -> Double {
-                            Double(curve.isEmpty ? v : curve[start + Int(v)])
-                        }
-                        let r = adjusted(p[i + 2])
-                        let g = adjusted(p[i + 1])
-                        let b = adjusted(p[i])
+                        let r = Double(p[i + 2])
+                        let g = Double(p[i + 1])
+                        let b = Double(p[i])
                         let l = 0.2126 * r + 0.7152 * g + 0.0722 * b
-                        if p[i + 3] != 255 || l < 5 || peak == 255 || max(r, g, b) >= 254 { clipped += 1 }
+                        if p[i + 3] != 255 || l < 5 || max(r, g, b) >= 254 { clipped += 1 }
                         values[y * n + x] = SIMD3(l, (r - g) / sqrt(2), (b - g) / sqrt(2))
                     }
                 }

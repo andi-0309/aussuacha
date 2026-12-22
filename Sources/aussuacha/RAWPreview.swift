@@ -6,6 +6,10 @@ import UniformTypeIdentifiers
 /// both views, their settings and their readings together in an atomic file.
 /// Camera JPEGs are separate and must never satisfy this lookup.
 struct RAWPreview: Codable {
+    // Keep the existing filename to replace old previews without doubling disk
+    // usage. A missing or mismatched format invalidates the exposure and noise.
+    private static let currentVersion = 2
+    let version: Int
     let mode: DisplayMode
     let exposure: PreviewExposure
     let noise: NoiseMeasurement?
@@ -29,6 +33,7 @@ struct RAWPreview: Codable {
             self.neutral = neutral
         }
         self.picture = picture
+        version = Self.currentVersion
         mode = fit.mode
         exposure = fit.exposure
         noise = fit.noise
@@ -43,7 +48,7 @@ struct RAWPreview: Codable {
             else { return nil }
             return CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
         }
-        guard let image = decode(picture) else { return nil }
+        guard version == Self.currentVersion, let image = decode(picture) else { return nil }
         if let neutral {
             guard let original = decode(neutral), image.width == original.width, image.height == original.height
             else { return nil }

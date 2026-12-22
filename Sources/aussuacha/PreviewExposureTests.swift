@@ -70,7 +70,16 @@ func runExposureTests(_ directory: URL) throws {
     let white = try image([0xFFFF_FFFF], width: 1)
     let bright = PreviewExposure.measure(white, raw: true)
     try check(
-        bright.ev == -1.5 && bright.strongCorrection && bright.clippedFraction == 1 && bright.addedFraction == 0, "Bright photo")
+        bright.ev == -1.5 && !bright.strongCorrection && bright.clippedFraction == 1 && bright.addedFraction == 0,
+        "Bright photo")
+    for sign in [-1.0, 1.0] {
+        let mild = PreviewExposure(ev: sign * 1.9, clippedFraction: 0, addedFraction: 0)
+        let strong = PreviewExposure(ev: sign * 2.0, clippedFraction: 0, addedFraction: 0)
+        try check(!mild.strongCorrection && strong.strongCorrection, "Two-stop warning boundary")
+    }
+    let reduction = PreviewExposure(ev: -3, clippedFraction: 1, addedFraction: 0)
+    let dimmed = try pixels(reduction.render(white, automatic: true, warnings: false))
+    try check((98...100).contains(Int(dimmed[0] & 255)), "Three stops of linear darkening")
     let marked = try pixels(bright.render(white, automatic: true, warnings: true))
     try check(marked == [0xFFFF_0000], "Initial saturation after darkening")
     let transparent = try image([0, 0x8000_0080], width: 2)
@@ -128,6 +137,42 @@ func runExposureTests(_ directory: URL) throws {
     try check(PreviewExposure.measure(lowKey, raw: true).ev == 0, "Dark background dominated")
     try check(PreviewExposure.measure(white).ev == 0, "Clipped JPEG rendered gray")
 
+    // Two equally sized faces on opposite diagonals, in very different light.
+    // A clipped background must not dictate the exposure of the nearer face.
+    func subject(_ rect: CGRect, object: CGRect? = nil) -> MeteringSubject {
+        MeteringSubject(Region(rect: rect, face: object == nil, sharpness: 0.5,
+                               eyes: "", hint: "", meteringRect: object))
+    }
+    let shaded = subject(CGRect(x: 0.125, y: 0.125, width: 0.25, height: 0.25))
+    let lit = subject(CGRect(x: 0.625, y: 0.625, width: 0.25, height: 0.25))
+    let distant = subject(CGRect(x: 0.75, y: 0.75, width: 0.0625, height: 0.0625))
+    var backlight = [UInt32](repeating: 0xFFFF_FFFF, count: 128 * 128)
+    for y in 16..<48 {
+        for x in 16..<48 {
+            backlight[y * 128 + x] = 0xFF3C_3C3C
+            backlight[(y + 64) * 128 + x + 64] = 0xFFFA_FAFA
+        }
+    }
+    let backlit = try image(backlight, width: 128, wide: true)
+    func reading(_ subjects: [MeteringSubject]) -> PreviewExposure {
+        PreviewExposure.measure(backlit, raw: true, regions: subjects)
+    }
+    let global = reading([])
+    let shadedEV = reading([shaded])
+    let litEV = reading([lit])
+    try check(global.ev < 0 && shadedEV.ev >= 2 && litEV.ev <= -2, "Meter the selected subject in both directions")
+    try check(shadedEV.clippedFraction == 0.875 && global.clippedFraction == shadedEV.clippedFraction,
+              "Subject metering hid highlights elsewhere")
+    let pair = reading([shaded, lit])
+    try check(pair == reading([lit, shaded]) && abs(pair.ev - (shadedEV.ev + litEV.ev) / 2) <= 0.11,
+              "Exposure depends on face order")
+    try check(abs(reading([shaded, distant]).ev - shadedEV.ev) < 0.25, "Distant bystander dominated")
+    let object = subject(lit.rect, object: shaded.rect)
+    try check(reading([object]).ev > 1 && reading([object, lit]) == litEV,
+              "Use the salient object before the detail crop and prioritize faces")
+    try check(reading([subject(.null), subject(.zero), subject(CGRect(x: 2, y: 2, width: 1, height: 1))]) == global,
+              "Unusable regions should fall back to scene metering")
+
     // High midtones and a white dress, just below the old 80th-percentile
     // cut-off. The EV decision must not rely on exact 255 values.
     func greys(_ bins: [(Int, Int)]) throws -> CGImage {
@@ -181,7 +226,7 @@ func runExposureTests(_ directory: URL) throws {
 
     // Achromatic ramps should remain neutral across all preview settings.
     let ramp = try image((0...255).map { 0xFF00_0000 | UInt32($0) * 0x0001_0101 }, width: 256)
-    for ev in [-1.5, -1.0, 0, 0.5, 1.0, 2.0, 3.0] {
+    for ev in [-3.0, -2.0, -1.5, -1.0, 0, 0.5, 1.0, 2.0, 3.0] {
         let tone = PreviewExposure(ev: ev, clippedFraction: 0, addedFraction: 0)
         let values = try pixels(tone.render(ramp, automatic: true, warnings: false, raw: true))
         try check(

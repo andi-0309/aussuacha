@@ -36,7 +36,7 @@ struct PhotoLoad<Content: View>: View {
             warnings: !clock && (size == 0 || size == 1600) && model.showClipping)
         DisplayPhoto(
             model: model, shot: shot, size: size, active: active,
-            upgradeFit: !clock && size == 1600, mode: mode, content: content)
+            upgradeFit: !clock && size == 1600, mode: clock ? mode : mode.metering(shot), content: content)
             .id(shot.id)
     }
 }

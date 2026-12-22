@@ -292,6 +292,11 @@ final class PictureCache {
                 return m
             }()
         var analysis: Analysis? = read(source.id + analysisSuffix)
+        // Earlier non-portrait records only describe the sharpest zoom detail.
+        // Re-run those analyses once so old folders meter the whole subject too.
+        if analysis?.regions.contains(where: { !$0.face && $0.meteringRect == nil }) == true {
+            analysis = nil
+        }
         analysis?.translateLegacyHints()
         do {
             let state = try XMPState.read(source.sidecar)

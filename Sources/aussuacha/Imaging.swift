@@ -38,6 +38,9 @@ struct Region: Codable {
     var eyeValue: Double? = nil
     var smile: Double? = nil
     var eyeSharpness: Double? = nil
+    // The full salient object, distinct from its high-detail zoom target.
+    // Earlier analysis records only contain the latter.
+    var meteringRect: CGRect? = nil
     var eyeStatus: EyeStatus { EyeStatus(stored: eyes) }
 }
 
@@ -553,7 +556,8 @@ extension Imaging {
         let box = primaryObject(candidates, attention: attention)
         let rect = raster.detail(in: box)
         let metrics = raster.measure(rect)
-        let region = Region(rect: rect, face: false, sharpness: metrics.focus, eyes: "", hint: metrics.hint)
+        let region = Region(
+            rect: rect, face: false, sharpness: metrics.focus, eyes: "", hint: metrics.hint, meteringRect: box)
         return [Subject(region: region, metrics: metrics, uncertain: !success || candidates.count != 1
                         || box == attention)]
     }

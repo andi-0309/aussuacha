@@ -74,7 +74,7 @@ func runNoiseTests(_ directory: URL) throws {
         throw GalleryError.message("Noise test – Chroma and luminance noise confused.")
     }
 
-    // A real boost should increase measured noise. The false-colour overlay
+    // A real boost should increase measured noise. The false-color overlay
     // and EXIF metadata must never enter the measurement.
     let dark = try image { x, _, a, _ in
         let v = x < 8 ? 255 : 40 + 3 * a
@@ -83,12 +83,27 @@ func runNoiseTests(_ directory: URL) throws {
     func displayed(auto: Bool, mask: Bool = false, full: Bool = true) -> NoiseMeasurement? {
         DisplayFrame(dark, mode: DisplayMode(automatic: auto, warnings: mask), fullSize: full).noise
     }
-    guard let original = displayed(auto: false), let bright = displayed(auto: true),
+    let adjusted = DisplayFrame(dark, mode: DisplayMode(automatic: true, warnings: false), fullSize: true)
+    guard let original = displayed(auto: false), let bright = adjusted.noise,
         let marked = displayed(auto: true, mask: true),
         !original.warning, bright.warning, bright.luma > original.luma * 1.5,
-        bright.luma == marked.luma, bright.chroma == marked.chroma,
+        bright == marked, bright == NoiseMeasurement.measure(adjusted.image),
+        original == NoiseMeasurement.measure(dark),
         displayed(auto: true, full: false) == nil
     else { throw GalleryError.message("Noise test – Exposure, highlight overlay or resized preview.") }
+
+    // Darkening also changes the measured standard deviation. This image has
+    // no EXIF data, so its warning can only change because its pixels changed.
+    let grain = try image { _, _, a, _ in
+        let value = 146 + 7 * a
+        return (value, value, value)
+    }
+    let reduction = PreviewExposure(ev: -2, clippedFraction: 0, addedFraction: 0)
+    let reduced = reduction.render(grain, automatic: true, warnings: false)
+    guard let high = NoiseMeasurement.measure(grain), high.warning,
+        let low = NoiseMeasurement.measure(grain, correction: reduction), !low.warning,
+        low.luma < 0.65 * high.luma, low == NoiseMeasurement.measure(reduced)
+    else { throw GalleryError.message("Noise test – Negative correction ignored or applied twice.") }
 
     let edges = try image { x, y, _, _ in
         let v = ((x + 13) / 73 + (y + 9) / 89).isMultiple(of: 2) ? 76.0 : 182.0
@@ -102,7 +117,7 @@ func runNoiseTests(_ directory: URL) throws {
         throw GalleryError.message("Noise test – Clipped area produced a measurement.")
     }
 
-    // Compare the compact RAW path with the original full sRGB conversion.
+    // Compare compact patches against fully rendered, unmarked pixels.
     // The asymmetric crop exercises non-integral patch spacing and row padding.
     let ci = CIImage(cgImage: color)
     let area = CGRect(x: 17, y: 29, width: 467, height: 381)
@@ -111,12 +126,14 @@ func runNoiseTests(_ directory: URL) throws {
         let opaque = color.copy(colorSpace: p3), let white = clipped.copy(colorSpace: p3),
         let crop = opaque.cropping(to: CGRect(x: 19, y: 0, width: 455, height: side))
     else { throw GalleryError.message("Noise test – P3 images unavailable.") }
-    let neutral = PreviewExposure(ev: 0, clippedFraction: 0, addedFraction: 0)
     for frame in [native, opaque, crop] {
-        let sample = try required(frame, "Display P3")
-        guard let full = NoiseMeasurement.measure(frame, correction: neutral),
-            full.patches == sample.patches, full.luma == sample.luma, full.chroma == sample.chroma
-        else { throw GalleryError.message("Noise test – P3 sample differs from full frame.") }
+        for ev in [-2.0, 1.3] {
+            let correction = PreviewExposure(ev: ev, clippedFraction: 0, addedFraction: 0)
+            let developed = correction.render(frame, automatic: true, warnings: false, raw: true)
+            let full = try required(developed, "Corrected Display P3")
+            guard NoiseMeasurement.measure(frame, correction: correction, raw: true) == full
+            else { throw GalleryError.message("Noise test – Corrected P3 sample differs from full frame.") }
+        }
     }
     guard NoiseMeasurement.measure(white) == nil else {
         throw GalleryError.message("Noise test – Clipped P3 area produced a measurement.")

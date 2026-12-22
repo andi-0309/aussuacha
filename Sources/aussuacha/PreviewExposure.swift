@@ -1,6 +1,31 @@
 import CoreGraphics
 import Foundation
 
+/// Metering depends only on the location and kind of subject, not on ratings.
+struct MeteringSubject: Equatable, Codable {
+    let face: Bool
+    let rect: CGRect
+
+    init(_ region: Region) {
+        face = region.face
+        rect = region.meteringRect ?? region.rect
+    }
+
+    /// Face boxes include padding for the close-up viewer. Sample the inner
+    /// face to avoid hair, clothing and bright sky around the head.
+    fileprivate func bounds(in image: CGRect) -> CGRect? {
+        guard rect.origin.x.isFinite, rect.origin.y.isFinite, rect.size.width.isFinite,
+            rect.size.height.isFinite, rect.size.width > 0, rect.size.height > 0 else { return nil }
+        let visible = rect.intersection(CGRect(x: 0, y: 0, width: 1, height: 1))
+        guard !visible.isEmpty else { return nil }
+        let margin: CGFloat = face ? 0.20 : 0.10
+        let inner = visible.insetBy(dx: margin * visible.width, dy: margin * visible.height)
+        let box = inner.applying(CGAffineTransform(scaleX: image.width, y: image.height))
+        guard box.width >= 2, box.height >= 2 else { return nil }
+        return box.integral.intersection(image)
+    }
+}
+
 /// Statistics describe the rendered preview, never the sensor data.
 struct PreviewExposure: Codable, Equatable {
     let ev: Double
@@ -9,10 +34,11 @@ struct PreviewExposure: Codable, Equatable {
     // Available only when both RAW developments have actually been compared.
     var remainingFraction: Double? = nil
 
-    static let warningEV = 1.5
+    static let warningEV = 2.0
+    private static let maximumEV = 3.0
     var strongCorrection: Bool { abs(ev) >= Self.warningEV }
 
-    static func measure(_ image: CGImage, raw: Bool = false) -> PreviewExposure {
+    static func measure(_ image: CGImage, raw: Bool = false, regions: [MeteringSubject] = []) -> PreviewExposure {
         let neutral = PreviewExposure(ev: 0, clippedFraction: 0, addedFraction: 0)
         guard let raster = bitmap(image, scale: min(1, 640 / Double(max(image.width, image.height))), wide: raw),
             let data = raster.data
@@ -20,8 +46,47 @@ struct PreviewExposure: Codable, Equatable {
         defer { withExtendedLifetime(raster) {} }
 
         let luma = raw ? (0.22897, 0.69174, 0.07929) : (0.2126, 0.7152, 0.0722)
-        var peaks = [Int](repeating: 0, count: 256)
-        var lights = peaks
+        let frame = CGRect(x: 0, y: 0, width: raster.width, height: raster.height)
+        func meter(_ box: CGRect, face: Bool) -> Double? {
+            var lights = [Int](repeating: 0, count: 256)
+            var count = 0
+            for y in Int(box.minY)..<Int(box.maxY) {
+                let row = data.advanced(by: y * raster.bytesPerRow).assumingMemoryBound(to: UInt32.self)
+                for x in Int(box.minX)..<Int(box.maxX) {
+                    let pixel = row[x]
+                    guard pixel >> 24 != 0 else { continue }
+                    let (r, g, b) = components(pixel)
+                    let light = luma.0 * linear[r] + luma.1 * linear[g] + luma.2 * linear[b]
+                    lights[Int(encoded[min(65535, Int(light * 65535 + 0.5))])] += 1
+                    count += 1
+                }
+            }
+            guard count > 0 else { return nil }
+            return correction(lights, total: count, raw: raw, face: face)
+        }
+
+        // Meter each face separately in stops. Similar-sized faces share
+        // the exposure, while small faces in the background have little say.
+        func subjectEV(faces: Bool) -> Double? {
+            var sum = 0.0, weights = 0.0
+            for subject in regions where subject.face == faces {
+                guard let box = subject.bounds(in: frame), let value = meter(box, face: faces) else { continue }
+                let area = Double(box.width * box.height)
+                let weight = area * sqrt(area)
+                sum += weight * value
+                weights += weight
+            }
+            return weights > 0 ? sum / weights : nil
+        }
+        guard let request = subjectEV(faces: true) ?? subjectEV(faces: false) ?? meter(frame, face: false)
+        else { return neutral }
+        let ev = Double(Int((request * 10).rounded())) / 10
+        let curve = ExposureCurve(ev: ev)
+
+        // Highlight diagnostics still describe the entire image, including
+        // regions outside the metered subject. Use the same rule as the mask.
+        var original = 0
+        var added = 0
         var total = 0
         for y in 0..<raster.height {
             let row = data.advanced(by: y * raster.bytesPerRow).assumingMemoryBound(to: UInt32.self)
@@ -29,14 +94,21 @@ struct PreviewExposure: Codable, Equatable {
                 let pixel = row[x]
                 guard pixel >> 24 != 0 else { continue }
                 let (r, g, b) = components(pixel)
-                let light = luma.0 * linear[r] + luma.1 * linear[g] + luma.2 * linear[b]
-                lights[Int(encoded[min(65535, Int(light * 65535 + 0.5))])] += 1
-                peaks[max(r, g, b)] += 1
+                switch curve.clipping(r, g, b, peak: max(r, g, b), raw: raw) {
+                case .original: original += 1
+                case .added: added += 1
+                case .none: break
+                }
                 total += 1
             }
         }
         guard total > 0 else { return neutral }
+        return PreviewExposure(
+            ev: ev, clippedFraction: Double(original) / Double(total),
+            addedFraction: Double(added) / Double(total))
+    }
 
+    private static func correction(_ lights: [Int], total: Int, raw: Bool, face: Bool) -> Double {
         func percentile(_ percent: Int) -> Double {
             var n = 0
             for (index, frequency) in lights.enumerated() {
@@ -49,6 +121,17 @@ struct PreviewExposure: Codable, Equatable {
         // exact channel saturation. Blend in stops, in linear-light space.
         let middle = percentile(50)
         let upper = percentile(80)
+        let nearWhite = max(0, (middle - 0.82) / 0.18)
+        if face {
+            // Aim slightly above middle grey. Ease small changes so natural
+            // skin-tone differences survive. Reserve extra RAW recovery for
+            // severe overexposure across most of the face.
+            let shift = 0.55 * log2(0.22 / middle) + 0.45 * log2(0.40 / upper)
+            let eased = shift * (0.65 + 0.35 * min(1, abs(shift) / 2))
+            let request = eased - (raw ? 0.7 * nearWhite : 0)
+            let headroom = 0.30 + max(0, log2(0.90 / percentile(90)))
+            return min(maximumEV, headroom, max(-maximumEV, request))
+        }
         let midEV = log2(0.18 / middle)
         let upperEV = log2(0.50 / upper)
         let sceneEV = 0.4 * midEV + 0.6 * upperEV
@@ -61,39 +144,10 @@ struct PreviewExposure: Codable, Equatable {
         // On nearly uniform subjects, avoid turning white fabric into grey.
         // Taper this protection as the midtones themselves approach white.
         let contrast = min(1, log2(percentile(90) / percentile(10)) / 1.5)
-        let nearWhite = max(0, (middle - 0.82) / 0.18)
         let flatEV = max(0, midEV) - (raw ? 1.5 * nearWhite : 0)
         let request = contrast * balanced + (1 - contrast) * flatEV
         let headroom = 0.25 + max(0, log2(0.92 / percentile(98)))
-        let bounded = min(3, headroom, max(-1.5, request))
-        let ev = Double(Int((bounded * 10).rounded())) / 10
-        let curve = ExposureCurve(ev: ev)
-        if raw {
-            // A peak histogram cannot distinguish white highlights from vivid
-            // colours. Revisit only the small preview, after EV is known.
-            var original = 0
-            var added = 0
-            for y in 0..<raster.height {
-                let row = data.advanced(by: y * raster.bytesPerRow).assumingMemoryBound(to: UInt32.self)
-                for x in 0..<raster.width {
-                    let pixel = row[x]
-                    guard pixel >> 24 != 0 else { continue }
-                    let (r, g, b) = components(pixel)
-                    switch curve.clipping(r, g, b, peak: max(r, g, b), raw: true) {
-                    case .original: original += 1
-                    case .added: added += 1
-                    case .none: break
-                    }
-                }
-            }
-            return PreviewExposure(
-                ev: ev, clippedFraction: Double(original) / Double(total),
-                addedFraction: Double(added) / Double(total))
-        }
-        let added = (0..<255).reduce(0) { $0 + (curve.clips($1) ? peaks[$1] : 0) }
-        return PreviewExposure(
-            ev: ev, clippedFraction: Double(peaks[255]) / Double(total),
-            addedFraction: Double(added) / Double(total))
+        return min(maximumEV, headroom, max(-maximumEV, request))
     }
 
     /// Compare the two real RAW developments at matching coordinates. No
@@ -141,17 +195,13 @@ struct PreviewExposure: Codable, Equatable {
     }
 
     func render(
-        _ image: CGImage, automatic: Bool, warnings: Bool, raw: Bool = false,
-        sample: ((CGContext, [UInt8]) -> Void)? = nil
+        _ image: CGImage, automatic: Bool, warnings: Bool, raw: Bool = false
     ) -> CGImage {
-        let correction = automatic && ev.isFinite ? min(3, max(-1.5, ev)) : 0
-        guard correction != 0 || warnings || sample != nil, let raster = Self.bitmap(image, scale: 1, wide: raw),
+        let correction = automatic && ev.isFinite ? min(Self.maximumEV, max(-Self.maximumEV, ev)) : 0
+        guard correction != 0 || warnings, let raster = Self.bitmap(image, scale: 1, wide: raw),
             let data = raster.data
         else { return image }
         let curve = ExposureCurve(ev: correction)
-        // Measure the exact displayed tone curve, independently of clipping colours.
-        sample?(raster, curve.channels)
-        guard correction != 0 || warnings else { return image }
         let bands = PixelBands(data: data, stride: raster.bytesPerRow, width: raster.width, height: raster.height)
         let jobs = raster.width * raster.height > 2_000_000 ? 4 : 1
         DispatchQueue.concurrentPerform(iterations: jobs) { index in
