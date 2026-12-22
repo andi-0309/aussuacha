@@ -1,0 +1,150 @@
+# aussuacha · User guide
+
+[Project page](https://github.com/andi-0309/aussuacha) · [Keyboard shortcuts](#keyboard-shortcuts) · [Checking image quality](#checking-image-quality) · [XMP and Adobe](#xmp-and-adobe) · [Privacy](#privacy)
+
+## Your first pass
+
+1. Press **⌘O** to open a photo folder. The app scans subfolders and displays suggestions as analysis progresses.
+2. Check the bar below the photo. **Image quality** is on the far left. **Color labels, your star rating, and the AI suggestion** are in the center. **Camera settings** are on the right.
+3. Press **Return** to accept the suggestion or **0–5** to set your own rating. Use **↑** and **↓** to browse without rating.
+4. Click **1 ★** in the top toolbar to see only photos with exactly one star. Click again to clear the filter.
+
+The app saves ratings and color labels to sidecar files as you go. Once the last save finishes, you can quit without a separate review or export step.
+
+> [!IMPORTANT]
+> **Return can replace an existing rating, even with zero stars.** Use **⌘Z** to undo the last change. Try your editing workflow on a small folder of copies first.
+
+### Reading suggestions
+
+Gold stars in the filmstrip show your saved rating. The colored badge below the thumbnail shows the AI suggestion.
+
+| Badge | Meaning | Rating saved with Return |
+|---|---|---|
+| Green check ✓ | Suggested pick | 1 star |
+| Light green 7–9 | Strong alternative, with 9 closest to a pick | 0 stars |
+| Yellow 3–6 | Other alternative | 0 stars |
+| Red 0–2 | Significant quality concerns | 0 stars |
+| Gray dots … | Analysis in progress | No change |
+
+The scores help you compare similar shots within a series. They do not represent probabilities. When enough detail is available, the second half of the badge summarizes the [face scores](#eyes-expression-and-sharpness).
+
+The AI considers subject sharpness, exposure, expression, and composition. It can suggest up to two picks per series or none if the whole series is weak. There is no fixed quota. The app ignores frame order when ranking photos and learning from your decisions. Suggestions can change as analysis finishes. Your saved stars stay in place.
+
+### Rating and moving on
+
+By default, the current photo stays on screen after you rate it. Turn on **Review → Auto-advance after rating** to move on after Return, the star keys, or X. If a rating puts a photo outside the current filter, the photo stays visible until you move on. The app ignores additional rating keys while saving.
+
+For an unrated photo, **X** rejects the displayed suggestion locally without setting an Adobe reject flag. **K** moves on and excludes the unrated photo from learning. To save a zero-star rating, press **0**.
+
+## Keyboard shortcuts
+
+| Keys | Action |
+|---|---|
+| ⌘O · ⌘R | Open a folder · rescan |
+| ↑ ↓ · ← → | Browse photos · switch series or move between crops when zoomed in |
+| ⌘↑ ⌘↓ | Browse within the current series |
+| B | Jump to the visible series favorite and back |
+| Return or Enter | Accept the displayed AI suggestion |
+| 0 · 1 · 2 · 3 | No pick · keep · black-and-white edit · highlight |
+| 4 · 5 | Assign four or five stars |
+| X · K | Reject the suggestion · skip |
+| 6 · 7 · 8 · 9 · P | Red · yellow · green · blue · purple |
+| ⌘0 or the same color key again | Remove the color label |
+| Space · Z | Zoom in on the subject · zoom in at the center. Hold Space for a quick look |
+| + · − · E | Zoom in · zoom out · fit to window |
+| F · Y | Toggle full screen · toggle the filmstrip |
+| . · ⌘. | Toggle close-ups · toggle the movable crop |
+| ⌥+ · ⌥− | Widen · narrow the close-up panel |
+| A · J | Toggle auto exposure · toggle highlight warnings |
+| Hold V | Compare without exposure correction or the highlight overlay |
+| T · ⌘click · ⇧click · ⇧⌘click | Toggle a mark · add or remove a photo · mark a range · mark a series |
+| ⌘A | Mark all visible photos |
+| U | Sync a camera clock using a reference photo |
+| ⌘Z · ⇧⌘Z | Undo · redo |
+| ⌘, | Open Personal Selection and Settings |
+
+Two and three stars help you plan edits and delivery. You still choose how to process and share those photos.
+
+## Folders and series
+
+**Formats.** The app looks for NEF, RAF, CR2, CR3, ARW, DNG, JPEG, HEIC, and TIFF files. Full-resolution RAW decoding depends on your camera model and macOS version. The scan skips hidden files, symbolic links to photos, macOS packages, and Lightroom catalogs, previews, and Smart Previews.
+
+**New photos.** Click **Rescan** or press **⌘R**. If photos are missing, check the filters and read permissions for subfolders. Star and color counts cover the entire scanned folder. The zero-star filter includes unrated photos. An external reject rating of −1 is separate.
+
+**Filters and sorting.** Filter by stars, color, and camera in the top toolbar. Sort by capture time, file name, camera, rating, color, AI pick, or series favorite. The curved arrow beside the sort controls resets the filters and sort order.
+
+**Filmstrip.** A blue outline marks the active photo. A line connects photos in a series, and extra space separates groups. Drag the filmstrip’s right edge to resize thumbnails. Double-click to restore the default width. Right-click a photo to remove it from a series. Use the **…** menu to group marked photos, ungroup a series, or restore automatic groups.
+
+**Batch ratings.** Under **… → Apply AI suggestions**, choose the current series, marked photos, or visible photos. Review the list before saving. A series or marked set can include photos hidden by filters. The app skips existing stars, locally confirmed zero ratings, rejections, photos with errors, and photos awaiting a suggestion. An imported zero rating remains eligible until you confirm it locally.
+
+### Syncing camera clocks
+
+If you photographed the same reference clock with each camera, you can correct the order of shots from different cameras.
+
+1. Open the clock photo from the first camera and press **U**.
+2. Enter the time shown in the photo as six digits, such as `143215` for 14:32:15. Check the date in `YYYY-MM-DD` format, especially for shots near midnight.
+3. Verify the camera, photo count, and time offset. If several cameras share a model name and lack serial numbers, mark the relevant shots before opening the dialog and choose **Marked only**.
+4. Save the correction to XMP. Repeat for the next camera.
+
+Each correction starts from the original EXIF timestamp and uses local camera time without adjusting for daylight saving time. Photos without an EXIF timestamp are excluded. **⌘Z** undoes a camera correction in one step.
+
+## Checking image quality
+
+The bottom bar stays visible while you review. Read sharpness, expression, exposure correction, noise, and highlight warnings on the left. The camera, shutter speed, aperture, ISO, and focal length appear on the right. The app follows the light or dark appearance of macOS.
+
+### Eyes, expression, and sharpness
+
+Press **period (.)** to open the right panel. It shows face close-ups when the app detects faces and a movable 100% crop otherwise. Press **⌘.** to open the movable crop directly. Click a face tile to inspect that area. Drag the crop or use the navigator to pan. At 100%, one image pixel corresponds to one display pixel.
+
+| Face marker | Green | Yellow | Red |
+|---|---|---|---|
+| Number for eye openness and expression | 7–9 | 3–6 | 0–2 |
+| Arc for sharpness, especially around the eyes | 5–9 | 3–4 | 0–2 |
+
+Hover over a face to read both scores. A smile can earn a high expression score even if the eyes are out of focus. Sharpness still affects the star suggestion. Gray indicates a missing measurement.
+
+In a profile shot, one clearly visible eye is enough. An obscured eye carries no penalty. The face icon in the filmstrip reflects the average across measurable faces. A blink can get lost in a group average. Check individual markers, especially with reflections on glasses, small faces, or heads turned away from the camera.
+
+### Exposure, highlights, and noise
+
+- **A** toggles automatic preview adjustments from −1.5 to +3.0 EV. Hold **V** to compare the unadjusted preview. Corrections leave the original photo and XMP development settings unchanged.
+- **J** highlights areas at risk of clipping. Red marks affected pixels before correction. Orange marks additional pixels after brightening. For RAW files, the automatic warning appears when the affected area reaches 0.3% of the frame. The overlay also shows smaller areas. The preview cannot tell you how much detail you can recover from the RAW file.
+- **Noise σ** estimates variation in smooth areas at full resolution. The app shows the higher of the luminance and color noise estimates and flags values of 5 or more on a 0–255 scale. The estimate may be unavailable if too few smooth areas qualify. Separate alerts appear at ISO 3200 or above and for exposure corrections of at least 1.5 EV in either direction.
+
+For supported RAW files, the main preview and face crops use the same rendering as the 100% view. The app preloads up to three nearby frames in each direction in the current filtered order. A preview may take a moment on first use, after a large jump, or after toggling A or J. Thumbnails and fallback previews may use the embedded camera JPEG. The preview does not apply Adobe profiles or XMP development settings.
+
+## XMP and Adobe
+
+aussuacha stores stars, color label text, and capture time corrections in XMP files alongside the photos. Original photos stay in place and unchanged. The app reads ratings and colors from sidecars and ignores ratings embedded in the image.
+
+For RAW files, `.xmp` usually replaces the image extension. For JPEG, HEIC, and TIFF, the app appends `.xmp` to the full file name. It reuses existing sidecars when the match is unambiguous. Always copy or move sidecars along with the photos.
+
+> [!WARNING]
+> Back up your catalog and save pending edits before switching applications. Reading metadata from files can replace changes in a catalog. Avoid writing from multiple applications at once.
+
+- **Lightroom Classic.** To start from the catalog’s current state, save metadata to files with **⌘S** before reviewing. Rescan in aussuacha with **⌘R**. After review, select the relevant photos in Lightroom Classic and choose **Metadata → Read Metadata from Files**.
+- **Bridge.** Press **F5** to refresh if needed. After making changes in Bridge, press **⌘R** in aussuacha.
+- **JPEG and DNG.** Sidecar exchange can be unreliable with these formats. Adobe applications may write metadata directly into the image file. Use copies if you need to keep originals untouched.
+- **Color labels.** Match the exact label text across apps. Fresh installations use the English Bridge labels **Select**, **Second**, **Approved**, **Review**, and **To Do**. Press **⌘,** and edit **XMP color labels** to change the text for future labels. Existing label preferences and older XMP labels remain supported.
+
+### If a save fails
+
+The app blocks writes when a sidecar is ambiguous, invalid, or has changed externally. Back up the affected files and inspect them before rescanning with **⌘R** and repeating your decision. For temporary write failures, check permissions and available disk space, then retry.
+
+You can undo up to 150 actions in the open folder. Switching folders, restarting, clearing the cache, or resetting the model ends the undo history. Rescanning also clears the history if files involved in earlier actions changed externally.
+
+## Privacy
+
+Analysis and personal learning run locally on your Mac without an account. The app does not upload photos for analysis. If you sync folders through a cloud service, its settings apply to the sidecars in those folders too.
+
+**When does the app learn?** Once you have viewed at least 95% of the readable photos in the main window and analysis has finished, the model updates after a brief pause or when you leave the folder. Thumbnails and preloaded frames do not count as views. If you have made a selection, the model gives a little weight to viewed photos you left unpicked. It excludes unseen photos, errors, and shots skipped with K. Learning never assigns stars.
+
+**What stays on the Mac?** Press **⌘,** for the learning report. Turning off **Personalized suggestions** shows general recommendations while the model continues to learn. Resetting the model clears local training decisions, rejections, and model measurements. The stars in your sidecars remain intact.
+
+| Location | Contents |
+|---|---|
+| Alongside your photos | XMP sidecars |
+| `~/Library/Application Support/Lichtwahl` | Local decisions, learning data, series corrections, and a journal for recovering interrupted writes |
+| `~/Library/Caches/de.lichtwahl.local/v2` | Image previews and analysis data |
+
+The app retains these internal paths for compatibility with earlier versions. Clearing the cache in Settings frees space and preserves your learned preferences. The app rebuilds previews as needed.

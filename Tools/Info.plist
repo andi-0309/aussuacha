@@ -4,10 +4,10 @@
 <key>CFBundleName</key><string>aussuacha</string>
 <key>CFBundleDisplayName</key><string>aussuacha</string>
 <key>CFBundleIdentifier</key><string>de.lichtwahl.local</string>
-<key>CFBundleVersion</key><string>14</string>
-<key>CFBundleShortVersionString</key><string>1.7.2</string>
-<key>CFBundleDevelopmentRegion</key><string>de</string>
-<key>CFBundleLocalizations</key><array><string>de</string></array>
+<key>CFBundleVersion</key><string>15</string>
+<key>CFBundleShortVersionString</key><string>1.7.3</string>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
+<key>CFBundleLocalizations</key><array><string>en</string></array>
 <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleExecutable</key><string>aussuacha</string>
@@ -17,7 +17,7 @@
 <key>NSPrincipalClass</key><string>NSApplication</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.photography</string>
 <key>CFBundleDocumentTypes</key><array><dict>
-<key>CFBundleTypeName</key><string>Bilderordner</string>
+<key>CFBundleTypeName</key><string>Photo folder</string>
 <key>LSItemContentTypes</key><array><string>public.folder</string></array>
 <key>CFBundleTypeRole</key><string>Viewer</string><key>LSHandlerRank</key><string>Alternate</string>
 </dict></array>

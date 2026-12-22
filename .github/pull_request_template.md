@@ -1,9 +1,9 @@
-## Änderung
+## Change
 
-Welcher Arbeitsschritt ändert sich?
+Which part of the workflow does this change, and why?
 
-## Prüfung
+## Verification
 
-- [ ] `./bauen.sh test` und `./bauen.sh` sind durchgelaufen.
-- [ ] Bei Änderungen der Ansicht habe ich Tastaturbedienung sowie helle und dunkle Darstellung geprüft.
-- [ ] Das Repository enthält keine Kundendaten, lokalen Protokolle oder persönlichen Lernstände.
+- [ ] I ran `./build.sh test` and `./build.sh` successfully.
+- [ ] For interface changes, I checked keyboard navigation and both light and dark mode.
+- [ ] I excluded client data, local logs, and personal training data.

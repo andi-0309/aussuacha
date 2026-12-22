@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 case "${1:-}" in
     ""|test) ;;
-    *) echo "Aufruf: ./bauen.sh [test]" >&2; exit 64 ;;
+    *) echo "Usage: ./build.sh [test]" >&2; exit 64 ;;
 esac
 swift build -c release -Xswiftc -gnone
 if [[ "${1:-}" == test ]]; then
@@ -20,6 +20,6 @@ iconutil -c icns "$stage/AppIcon.iconset" -o "$app/Contents/Resources/AppIcon.ic
 plutil -lint "$app/Contents/Info.plist"
 codesign --force --sign - --timestamp=none "$app"
 codesign --verify --deep --strict --verbose=2 "$app"
-if [[ -e .build/aussuacha.app ]]; then mv .build/aussuacha.app "$stage/Vorher.app"; fi
+if [[ -e .build/aussuacha.app ]]; then mv .build/aussuacha.app "$stage/previous.app"; fi
 mv "$app" .build/aussuacha.app
-echo "Fertig  $PWD/.build/aussuacha.app"
+echo "Built $PWD/.build/aussuacha.app"

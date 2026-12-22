@@ -1,0 +1,11 @@
+name: Suggest a feature
+description: Share an idea from your photography workflow.
+title: "[Feature] "
+body:
+  - type: textarea
+    id: request
+    attributes:
+      label: What would you like to make easier?
+      description: "How do you handle this today, and how could aussuacha help? Please leave out client photos and private details."
+    validations:
+      required: true

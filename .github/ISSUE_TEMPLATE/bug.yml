@@ -1,0 +1,25 @@
+name: Report a bug
+description: Help us reproduce an issue with aussuacha.
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: "This issue is public. Leave out client photos, private file paths, serial numbers, and unedited logs."
+  - type: input
+    id: version
+    attributes:
+      label: App version, macOS version, and Mac chip
+      placeholder: "1.7.3 · macOS 15.7 · M2"
+    validations:
+      required: true
+  - type: input
+    id: format
+    attributes:
+      label: Camera model, file format, and approximate photo count
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce the problem?
+      description: Include the steps you took, what you expected, and what happened.
+    validations:
+      required: true

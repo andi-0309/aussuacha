@@ -1,9 +1,9 @@
 # aussuacha
 
-Arbeite im Swift-Paket. Ziel ist eine deutschsprachige Offline-App für Apple Silicon ab macOS 14. Halte den Tastaturweg und die Sichtbarkeit des tatsächlich bestätigten Bilds bei Änderungen intakt.
+Work in the Swift package. The app runs offline on Apple silicon with macOS 14 or later. Use English throughout the app and repository. Preserve keyboard navigation and ensure that each rating applies to the photo the user can see.
 
-* Fotos sind ausschließlich Eingaben. Schreibe im Bildordner nur eindeutig zugeordnete XMP-Sidecars über XMPStore. Keine Netzwerkdienste, keine privaten Bildinhalte in Logs oder im Repository. Für Screenshots nur synthetische Beispiele.
-* Zeitwerte sind lokale Kamerawerte ohne Sommerzeitumrechnung. Verschiebungen gehen stets vom EXIF-Original aus.
-* Blättern schreibt keine Sterne. Lerne bei weitgehend abgeschlossener Sichtung automatisch aus der tatsächlichen Auswahl. Unbestätigte Modellvorschläge, ungesehene und ausdrücklich übersprungene Fotos sind keine Lernziele. Halte Lernspeicher und Cache getrennt.
-* Vor einer Auslieferung ./bauen.sh test und ./bauen.sh ausführen. Integrationstests verwenden temporäre, eigene Dateien. Nie vorhandene Shootings oder Adobe-Kataloge für Tests ändern.
-* Pro Änderung die betroffenen Dateien separat committen. Grenzen und tatsächlich ausgeführte Tests in README.md pflegen.
+* Treat photos as read-only inputs. In a photo folder, write only to unambiguously matched XMP sidecars through `XMPStore`. Keep analysis offline. Keep private images out of logs and the repository. Use synthetic examples for screenshots.
+* Treat camera timestamps as local wall time without daylight saving conversions. Always calculate offsets from the original EXIF timestamp.
+* Browsing must never write stars. Learn automatically from actual choices near the end of a review. Exclude unconfirmed suggestions, unseen images, and explicitly skipped photos from training. Keep the learning store separate from the cache.
+* Run `./build.sh test` and `./build.sh` before release. Integration tests must create temporary files. Never alter existing shoots or Adobe catalogs for testing.
+* Commit each change separately. Document limitations and the tests actually run in `README.md`.

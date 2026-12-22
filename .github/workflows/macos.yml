@@ -12,7 +12,7 @@ permissions:
 
 jobs:
   verify:
-    name: Selbsttests und App
+    name: Build and test
     if: github.ref_type != 'tag'
     runs-on: macos-26
     timeout-minutes: 20
@@ -20,12 +20,12 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - run: ./bauen.sh test
-      - run: ./bauen.sh
+      - run: ./build.sh test
+      - run: ./build.sh
       - run: ./Tools/dmg.sh
 
   release:
-    name: Getestetes Disk-Image veröffentlichen
+    name: Publish verified disk image
     if: github.event_name == 'push' && github.ref_type == 'tag'
     permissions:
       contents: write
@@ -35,20 +35,20 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
-      - name: Version und Versionshinweise prüfen
+      - name: Verify version and release notes
         run: |
           version="$(plutil -extract CFBundleShortVersionString raw Tools/Info.plist)"
           test "v$version" = "$GITHUB_REF_NAME"
           test -s "docs/releases/$version.md"
-      - run: ./bauen.sh test
-      - run: ./bauen.sh
+      - run: ./build.sh test
+      - run: ./build.sh
       - run: .build/aussuacha.app/Contents/MacOS/aussuacha --self-test
       - run: ./Tools/dmg.sh
-      - name: App und SHA-256-Prüfsumme bereitstellen
+      - name: Publish app and SHA-256 checksum
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" --verify-tag --repo "$GITHUB_REPOSITORY" \
-            --title "aussuacha ${GITHUB_REF_NAME#v} für macOS" \
+            --title "aussuacha ${GITHUB_REF_NAME#v} for macOS" \
             --notes-file "docs/releases/${GITHUB_REF_NAME#v}.md" \
             .build/aussuacha.dmg .build/aussuacha.dmg.sha256

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Called after ./bauen.sh. Package only the verified bundle and the offline guide.
+# Called after ./build.sh. Package only the verified bundle and the offline guide.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 app=".build/aussuacha.app"
@@ -10,15 +10,15 @@ version="$(plutil -extract CFBundleShortVersionString raw "$plist")"
 binary="$app/Contents/MacOS/aussuacha"
 lipo "$binary" -verify_arch arm64
 if [[ -n "${GITHUB_REF_NAME:-}" && "${GITHUB_REF_TYPE:-}" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
-    echo "Tag und App-Version stimmen nicht überein." >&2
+    echo "Tag and app version do not match." >&2
     exit 1
 fi
 stage="$(mktemp -d .build/dmg.XXXXXX)"
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/Volume"
 ditto --noextattr --noqtn "$app" "$stage/Volume/aussuacha.app"
-cp docs/Handbuch.md "$stage/Volume/Handbuch.md"
-ln -s /Applications "$stage/Volume/Programme"
+cp docs/Guide.md "$stage/Volume/Guide.md"
+ln -s /Applications "$stage/Volume/Applications"
 hdiutil create -quiet -volname "aussuacha $version" -srcfolder "$stage/Volume" \
     -format UDZO -fs HFS+ "$stage/aussuacha.dmg"
 hdiutil verify "$stage/aussuacha.dmg"
