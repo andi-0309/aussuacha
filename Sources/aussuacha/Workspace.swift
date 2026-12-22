@@ -124,6 +124,7 @@ extension Filmstrip {
 struct Workspace: View {
     let model: Session
     @State private var grabWidth: CGFloat?
+    @State private var readout: ImageReadout?
     @AppStorage("filmWidth") private var storedFilmWidth = Double(Filmstrip.defaultWidth)
     @GestureState private var filmDrag: CGFloat = 0
 
@@ -185,17 +186,9 @@ struct Workspace: View {
                             }.buttonStyle(.plain).padding(12).help("Vollbild verlassen · F")
                         }
                     }
-                    .overlay(alignment: .bottom) {
-                        if model.immersive {
-                            RatingSummary(model: model, shot: shot)
-                                .padding(.horizontal, 18).padding(.vertical, 6)
-                                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 10)).padding(10)
-                        }
-                    }
-                if !model.immersive {
-                    Divider()
-                    DecisionBar(model: model, shot: shot)
-                }
+                    .onPreferenceChange(ReadoutKey.self) { readout = $0 }
+                Divider()
+                DecisionBar(model: model, shot: shot, readout: readout?.forSelection(model.displayToken))
             } else {
                 ContentUnavailableView {
                     Label(
@@ -242,7 +235,8 @@ struct Workspace: View {
                 DragGesture(minimumDistance: 2, coordinateSpace: .global)
                     .updating($filmDrag) { value, offset, _ in offset = value.translation.width }
                     .onEnded { value in
-                        storedFilmWidth = Double(Filmstrip.clamp(CGFloat(storedFilmWidth) + value.translation.width))
+                        storedFilmWidth = Double(
+                            Filmstrip.clamp(CGFloat(storedFilmWidth) + value.translation.width))
                     }
             )
             .help("Filmstreifen breiter oder schmaler ziehen · Doppelklick für Standardbreite")
@@ -285,9 +279,6 @@ struct Workspace: View {
             SymbolButton("exclamationmark.triangle", "Lichterwarnung · J", active: model.showClipping) {
                 model.showClipping.toggle()
             }
-            SymbolButton("info.circle", "Kamera, Belichtung und Rauschen · I", active: model.showInfo) {
-                model.showInfo.toggle()
-            }
             SymbolButton("clock.arrow.2.circlepath", "Funkuhr abgleichen · U") { model.panel = .clock }
             // Keep the other controls stationary as detection results arrive.
             if hasFaces {
@@ -299,7 +290,9 @@ struct Workspace: View {
                 SymbolButton("face.smiling", "Gesichtsausdruck und Schärfe", active: model.faceMarks) {
                     model.faceMarks.toggle()
                 }
-                SymbolButton("viewfinder", "Gesichtsrahmen anzeigen", active: model.boxes) { model.boxes.toggle() }
+                SymbolButton("viewfinder", "Gesichtsrahmen anzeigen", active: model.boxes) {
+                    model.boxes.toggle()
+                }
             }
             Spacer()
             SymbolButton("keyboard", "Tastatur und Hilfe") { model.panel = .guide }
@@ -544,34 +537,32 @@ struct RatingSummary: View {
                             model.rate(0)
                         } label: {
                             Image(systemName: "xmark.circle")
-                        }.buttonStyle(.plain).foregroundStyle(Color.fog).help(model.autoAdvance ? "0 Sterne und weiter" : "0 Sterne")
+                        }.buttonStyle(.plain).foregroundStyle(Color.fog).help(
+                            model.autoAdvance ? "0 Sterne und weiter" : "0 Sterne")
                     }
                 }
             }
             Divider().frame(height: 38)
-            Button {
-                model.showInfo.toggle()
-            } label: {
-                HStack(spacing: 10) {
-                    Text(shot.prediction.map { "\($0.stars) ★" } ?? "–").font(.system(size: 26, weight: .bold))
-                        .monospacedDigit()
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(suggestionTitle).font(.system(size: 12, weight: .semibold))
-                        if let p = shot.prediction {
-                            HStack(spacing: 5) {
-                                Text(p.keep ? "Behalten" : "Keine Auswahl").font(
-                                    .system(size: 15, weight: .semibold))
-                                if p.uncertain { Image(systemName: "questionmark.circle") }
-                            }.onChange(of: shot.id + "-\(p.stars)" + model.displayToken.uuidString, initial: true)
-                            { _, _ in
-                                if model.selected === shot { model.displayedStars = p.stars }
-                            }
-                        } else {
-                            Text(shot.unreadable ? "Nicht verfügbar" : "Analyse …")
+            HStack(spacing: 10) {
+                Text(shot.prediction.map { "\($0.stars) ★" } ?? "–").font(.system(size: 26, weight: .bold))
+                    .monospacedDigit()
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(suggestionTitle).font(.system(size: 12, weight: .semibold))
+                    if let p = shot.prediction {
+                        HStack(spacing: 5) {
+                            Text(p.keep ? "Behalten" : "Keine Auswahl").font(
+                                .system(size: 15, weight: .semibold))
+                            if p.uncertain { Image(systemName: "questionmark.circle") }
+                        }.onChange(of: shot.id + "-\(p.stars)" + model.displayToken.uuidString, initial: true) {
+                            _, _ in
+                            if model.selected === shot { model.displayedStars = p.stars }
                         }
-                    }.frame(minWidth: 123, alignment: .leading)
-                }.foregroundStyle(Color.appBlue).contentShape(Rectangle())
-            }.buttonStyle(.plain).help((shot.prediction?.reason ?? "Vorschlag") + " · Details mit I einblenden")
+                    } else {
+                        Text(shot.unreadable ? "Nicht verfügbar" : "Analyse …")
+                    }
+                }.frame(minWidth: 123, alignment: .leading)
+            }.foregroundStyle(Color.appBlue).contentShape(Rectangle())
+                .help(shot.prediction?.reason ?? "Vorschlag mit Return übernehmen")
         }.lineLimit(1).fixedSize()
     }
     private var suggestionTitle: String {
@@ -589,41 +580,56 @@ struct RatingSummary: View {
 struct DecisionBar: View {
     let model: Session
     let shot: Shot
+    let readout: ImageReadout?
     var body: some View {
-        HStack(spacing: 22) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Farbmarkierung").font(.system(size: 12, weight: .semibold))
-                HStack(spacing: 6) {
-                    ForEach(0..<5, id: \.self) { i in
-                        Button {
-                            model.color(i)
-                        } label: {
-                            Circle().fill(Color.picks[i]).frame(width: 14, height: 14).padding(3)
-                                .overlay(
-                                    Circle().strokeBorder(
-                                        shot.xmp.label.map(model.colorFor) == Color.picks[i]
-                                            ? Color.primary : .clear,
-                                        lineWidth: 1.5)
-                                )
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(model.labelNames[i])
-                        .help(model.labelNames[i])
-                    }
-                    Button {
-                        model.color(nil)
-                    } label: {
-                        Image(systemName: "xmark.circle")
-                    }
-                    .buttonStyle(.plain).foregroundStyle(Color.fog)
-                    .disabled(shot.xmp.label?.isEmpty != false)
-                    .help("Farbe entfernen · ⌘0")
-                }
+        GeometryReader { area in
+            let compact = area.size.width < 1160
+            let gap: CGFloat = compact ? 9 : 18
+            HStack(spacing: gap) {
+                PhotoNotes(model: model, shot: shot, readout: readout, compact: compact)
+                    .frame(maxWidth: compact ? 500 : 590)
+                Divider().frame(height: 38)
+                colors
+                Divider().frame(height: 38)
+                RatingSummary(model: model, shot: shot)
             }
-            Divider().frame(height: 38)
-            RatingSummary(model: model, shot: shot)
+            .padding(.horizontal, compact ? 12 : 20)
+            .frame(width: area.size.width, height: area.size.height)
         }
-        .frame(maxWidth: .infinity).frame(height: 59).background(Color.panel)
+        .frame(height: 60).background(Color.panel)
+    }
+
+    private var colors: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Farbmarkierung").font(.system(size: 12, weight: .semibold))
+            HStack(spacing: 6) {
+                ForEach(0..<5, id: \.self) { i in
+                    Button {
+                        model.color(i)
+                    } label: {
+                        Circle().fill(Color.picks[i]).frame(width: 14, height: 14).padding(3)
+                            .overlay(
+                                Circle().strokeBorder(
+                                    shot.xmp.label.map(model.colorFor) == Color.picks[i]
+                                        ? Color.primary : .clear,
+                                    lineWidth: 1.5)
+                            )
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(model.labelNames[i])
+                    .help(model.labelNames[i])
+                }
+                Button {
+                    model.color(nil)
+                } label: {
+                    Image(systemName: "xmark.circle")
+                }
+                .buttonStyle(.plain).foregroundStyle(Color.fog)
+                .disabled(shot.xmp.label?.isEmpty != false)
+                .help("Farbe entfernen · ⌘0")
+            }
+        }
+        .fixedSize()
     }
 }

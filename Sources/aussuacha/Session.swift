@@ -87,7 +87,6 @@ final class Scan {
     var inspector = true
     var boxes = false
     var faceMarks = true
-    var showInfo = false
     var personalized: Bool {
         didSet {
             guard oldValue != personalized else { return }

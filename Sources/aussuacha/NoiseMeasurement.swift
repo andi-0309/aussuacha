@@ -3,7 +3,7 @@ import Foundation
 
 /// Noise in rendered, native-resolution sRGB pixels (8-bit code values).
 /// Samples are independent of EXIF data. A small preview is never a substitute.
-struct NoiseMeasurement: Codable {
+struct NoiseMeasurement: Codable, Equatable {
     let luma: Double
     let chroma: Double
     let patches: Int

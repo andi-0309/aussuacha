@@ -41,6 +41,25 @@ struct PhotoLoad<Content: View>: View {
     }
 }
 
+/// Only the main image supplies the footer. Never retain a decoded image in
+/// the parent view or reuse measurements from an earlier selection.
+struct ImageReadout: Equatable {
+    let selection: UUID
+    let notice: ExposureNotice
+    let pending: Bool
+
+    func forSelection(_ token: UUID) -> ImageReadout? {
+        selection == token ? self : nil
+    }
+}
+
+struct ReadoutKey: PreferenceKey {
+    static let defaultValue: ImageReadout? = nil
+    static func reduce(value: inout ImageReadout?, nextValue: () -> ImageReadout?) {
+        if let next = nextValue() { value = next }
+    }
+}
+
 private struct DisplayPhoto<Content: View>: View {
     let model: Session
     let shot: Shot
@@ -81,9 +100,7 @@ private struct DisplayPhoto<Content: View>: View {
                 Color.control
             }
         }
-        .overlay(alignment: .topLeading) {
-            if active { readout }
-        }
+        .preference(key: ReadoutKey.self, value: readout)
         .onAppear { load() }
         .onChange(of: mode) { _, _ in load() }
         .onDisappear {
@@ -96,30 +113,12 @@ private struct DisplayPhoto<Content: View>: View {
         }
     }
 
-    @ViewBuilder private var readout: some View {
-        let frame = highResolution ?? image
-        let pending = size != 0 && !upgradeFinished
-        let notice = frame.map {
-            ExposureNotice(exposure: $0.exposure, mode: $0.mode, iso: Int(CameraReadout(shot.info).iso),
-                           noise: $0.noise, raw: $0.raw)
-        }
-        if model.showInfo && !model.showOriginal {
-            PhotoNotes(model: model, shot: shot, notice: notice, pending: pending)
-                .shadow(color: .black.opacity(0.21), radius: 8, y: 2)
-                .padding(12)
-        } else if let notice {
-            Group {
-                if model.showOriginal {
-                    Text("Ohne Korrektur")
-                        .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
-                } else {
-                    CompactExposure(model: model, notice: notice, pending: pending, floating: true)
-                }
-            }
-            .padding(.horizontal, 10).frame(height: 26)
-            .background(.black.opacity(0.82), in: RoundedRectangle(cornerRadius: 6))
-            .padding(12).frame(maxWidth: .infinity, alignment: .trailing)
-        }
+    private var readout: ImageReadout? {
+        guard active, let frame = highResolution ?? image else { return nil }
+        let notice = ExposureNotice(
+            exposure: frame.exposure, mode: frame.mode, iso: Int(CameraReadout(shot.info).iso),
+            noise: frame.noise, raw: frame.raw)
+        return ImageReadout(selection: model.displayToken, notice: notice, pending: size != 0 && !upgradeFinished)
     }
 
     private func cancel() {

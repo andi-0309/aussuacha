@@ -286,7 +286,7 @@ struct Guide: View {
         ("B", "Zum sichtbaren Serienfavoriten und wieder zurück"),
         ("A  ·  J", "Automatische Belichtung oder Lichterwarnung umschalten"),
         ("V halten", "Unkorrigierte Vorschau ohne Lichterwarnung zeigen"),
-        ("E  ·  F  ·  I", "Einpassen, Vollbild oder Aufnahmeinformationen"),
+        ("E  ·  F", "Einpassen oder Vollbild"),
         ("Leertaste   ·   Z", "Motiv oder Mitte vergrößern. Leertaste für kurze Prüfung halten."),
         ("Klick   ·   Ziehen", "Eigenen Ausschnitt prüfen oder im Zoom verschieben"),
         ("← →  ·  +  ·  −", "Im Zoom das Gesicht wechseln oder die Vergrößerung ändern"),

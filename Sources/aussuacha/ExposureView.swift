@@ -84,7 +84,8 @@ final class DisplayFrame {
             let w = max(1, Int((CGFloat(source.width) * ratio).rounded()))
             let h = max(1, Int((CGFloat(source.height) * ratio).rounded()))
             guard let space = source.colorSpace, space.model == .rgb,
-                let context = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                let context = CGContext(
+                    data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
                     space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
             else { return nil }
             context.interpolationQuality = .medium
@@ -98,7 +99,8 @@ final class DisplayFrame {
         self.init(fit: fitted, original: neutral, exposure: frame.exposure, noise: frame.noise, mode: frame.mode)
     }
 
-    init(fit: CGImage, original: CGImage, exposure: PreviewExposure, noise: NoiseMeasurement?, mode: DisplayMode) {
+    init(fit: CGImage, original: CGImage, exposure: PreviewExposure, noise: NoiseMeasurement?, mode: DisplayMode)
+    {
         image = fit
         self.original = original
         self.exposure = exposure
@@ -130,14 +132,16 @@ extension PictureCache {
 
     private func storeFit(_ frame: DisplayFrame, source: Source) {
         guard frame.raw, cachedFit(source, mode: frame.mode) == nil,
-            let fit = DisplayFrame(fitting: frame) else { return }
+            let fit = DisplayFrame(fitting: frame)
+        else { return }
         cacheFit(fit, source: source)
         if frame.native { remember(fit, for: source) }
     }
 
     func cacheFit(_ fit: DisplayFrame, source: Source) {
         let planes = fit.image === fit.original ? 1 : 2
-        displayFrames.setObject(fit, forKey: fitKey(source, fit.mode),
+        displayFrames.setObject(
+            fit, forKey: fitKey(source, fit.mode),
             cost: fit.image.bytesPerRow * fit.image.height * planes)
     }
 
@@ -168,7 +172,8 @@ extension PictureCache {
                 guard let input = self.load(source, size), op?.isCancelled == false else { return nil }
                 func save(_ frame: DisplayFrame) {
                     if op?.isCancelled != false || (smallOnly && op?.queuePriority == .veryLow) { return }
-                    let extra = frame.original === frame.image || (frame.native && frame.mode.warnings)
+                    let extra =
+                        frame.original === frame.image || (frame.native && frame.mode.warnings)
                         ? 0 : frame.original.bytesPerRow * frame.original.height
                     let frames = size == 0 ? self.detailFrames : self.displayFrames
                     frames.setObject(
@@ -210,7 +215,9 @@ extension PictureCache {
         // tickets for each consumer. The next reader will hit the frame cache.
         if size == 1600 || size == 0 {
             op.name = key as String
-            if let prior = queue.operations.first(where: { $0.name == op.name && !$0.isCancelled && !$0.isFinished }) {
+            if let prior = queue.operations.first(where: {
+                $0.name == op.name && !$0.isCancelled && !$0.isFinished
+            }) {
                 if prior.queuePriority.rawValue < priority.rawValue { prior.queuePriority = priority }
                 op.addDependency(prior)
             }
@@ -220,7 +227,7 @@ extension PictureCache {
     }
 }
 
-struct ExposureNotice {
+struct ExposureNotice: Equatable {
     static let highISO = 3200
     let exposure: PreviewExposure
     let mode: DisplayMode
@@ -283,19 +290,17 @@ extension ExposureNotice {
     }
 }
 
-/// One row for both locations. Values belong to the actual frame on screen,
+/// Values belong to the actual frame on screen,
 /// including the interval before its full-resolution measurement arrives.
 struct CompactExposure: View {
     let model: Session
     let notice: ExposureNotice
     let pending: Bool
-    var floating = false
 
     private var amber: Color {
-        floating ? Color(red: 1, green: 0.82, blue: 0.32)
-            : .theme(NSColor(srgbRed: 0.61, green: 0.31, blue: 0, alpha: 1), .systemYellow)
+        .theme(NSColor(srgbRed: 0.61, green: 0.31, blue: 0, alpha: 1), .systemYellow)
     }
-    private var normal: Color { floating ? .white : .primary }
+    private var normal: Color { .primary }
     private var noiseText: String {
         guard let noise = notice.noise else { return pending ? "…" : "–" }
         return "σ " + notice.sigma(max(noise.luma, noise.chroma))
@@ -319,12 +324,13 @@ struct CompactExposure: View {
 
     private func row(short: Bool) -> some View {
         HStack(spacing: short ? 6 : 12) {
-            if floating && notice.highISO, let iso = notice.iso {
-                Text("ISO \(iso)").foregroundStyle(amber)
-            }
-            Button { model.automaticExposure.toggle() } label: {
+            Button {
+                model.automaticExposure.toggle()
+            } label: {
                 HStack(spacing: 4) {
-                    Image(systemName: notice.exposure.strongCorrection ? "exclamationmark.triangle.fill" : "plusminus.circle")
+                    Image(
+                        systemName: notice.exposure.strongCorrection
+                            ? "exclamationmark.triangle.fill" : "plusminus.circle")
                     Text(short && !notice.mode.automatic ? "Aus" : exposureText)
                 }
             }
@@ -340,17 +346,17 @@ struct CompactExposure: View {
             .help(pending && notice.noise == nil ? "Warte auf volle Auflösung" : notice.noiseHelp)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel((noiseWarning ? "Starkes Rauschen " : "Rauschen ") + noiseText)
-            if !floating || notice.showHighlights {
-                Button { model.showClipping.toggle() } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: notice.mode.warnings ? "sun.max.fill" : "sun.max")
-                        Text(notice.percent(notice.clipped))
-                    }
+            Button {
+                model.showClipping.toggle()
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: notice.mode.warnings ? "sun.max.fill" : "sun.max")
+                    Text(notice.percent(notice.clipped))
                 }
-                .foregroundStyle(notice.showHighlights ? amber : normal)
-                .help(notice.lightHelp)
-                .accessibilityLabel(notice.clippingText)
             }
+            .foregroundStyle(notice.showHighlights ? amber : normal)
+            .help(notice.lightHelp)
+            .accessibilityLabel(notice.clippingText)
         }
     }
 }

@@ -72,4 +72,12 @@ func runCameraReadoutTests(_ directory: URL) throws {
     try check(!empty.hasExposureData && empty.model == "Kamera unbekannt", "Keine gültigen Daten")
     let missing = read("NIKON Z 6 II", "")
     try check(!missing.hasExposureData && missing.exposure == "–" && missing.iso == "–", "Leere Angaben")
+
+    let token = UUID()
+    let notice = ExposureNotice(
+        exposure: PreviewExposure(ev: -0.5, clippedFraction: 0.01, addedFraction: 0),
+        mode: DisplayMode(automatic: true, warnings: false), iso: 400, noise: nil)
+    let reading = ImageReadout(selection: token, notice: notice, pending: true)
+    try check(reading.forSelection(token)?.notice == notice, "Messwerte des aktuellen Bilds")
+    try check(reading.forSelection(UUID()) == nil, "Messwerte der vorigen Aufnahme")
 }

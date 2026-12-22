@@ -105,7 +105,6 @@ struct AussuachaApp: App {
                 Button("Verschiebbarer Ausschnitt") { model.toggleSidePan() }
                 Toggle("Automatische Belichtung", isOn: $model.automaticExposure)
                 Toggle("Lichterwarnung", isOn: $model.showClipping)
-                Button("Aufnahmeinformationen") { model.showInfo.toggle() }
                 Button("Filmstreifen") { model.film.toggle() }
                 Button("Mit dem Serienfavoriten vergleichen") { model.compareFavorite() }
                     .keyboardShortcut("b", modifiers: [])
@@ -241,7 +240,6 @@ extension Session {
                 case " ": self.pressSpace(e.timestamp)
                 case "z": self.toggleZoom(auto: false)
                 case ".", "/": self.toggleFaces()
-                case "i": self.showInfo.toggle()
                 case "+", "=": self.stepZoom(1)
                 case "-": self.stepZoom(-1)
                 default: return e

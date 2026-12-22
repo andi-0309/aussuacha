@@ -3,8 +3,8 @@ import SwiftUI
 struct PhotoNotes: View {
     let model: Session
     let shot: Shot
-    var notice: ExposureNotice? = nil
-    var pending = false
+    let readout: ImageReadout?
+    let compact: Bool
 
     private var comparison: String? {
         guard let current = shot.prediction, let f = shot.analysis?.features, f.count >= 10 else { return nil }
@@ -20,7 +20,8 @@ struct PhotoNotes: View {
             (f[4] - g[4], "stärkerer Bildaufbau"), (f[7] - g[7], "mehr Motivtrennung"),
         ]
         if let lhs = FaceRating.score(shot.analysis?.regions ?? []),
-           let rhs = FaceRating.score(alternative.analysis?.regions ?? []) {
+            let rhs = FaceRating.score(alternative.analysis?.regions ?? [])
+        {
             factors.append((Double(lhs - rhs) / 9, "höhere Gesichtsnote"))
         }
         guard let (difference, label) = factors.max(by: { $0.0 < $1.0 }), difference >= 0.045
@@ -28,153 +29,94 @@ struct PhotoNotes: View {
         return label.prefix(1).uppercased() + label.dropFirst() + " als " + alternative.source.name
     }
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            camera
-                .padding(.horizontal, 14).padding(.vertical, 12)
-            Divider()
-            assessment
-                .padding(.horizontal, 14).padding(.vertical, 8)
-                .background(Color.primary.opacity(0.035))
-            if let issue = shot.issue {
-                Label(issue, systemImage: "exclamationmark.triangle.fill")
-                    .font(.callout).foregroundStyle(tint(.warning))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 14).padding(.vertical, 8)
-            }
-        }
-        .frame(maxWidth: 330, alignment: .leading).fixedSize(horizontal: false, vertical: true)
-        .background(Color.panel)
-        .clipShape(RoundedRectangle(cornerRadius: 9))
-        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Color.primary.opacity(0.12)))
-    }
-
-    private var camera: some View {
         let exif = CameraReadout(shot.info)
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 7) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 7) {
-                        Image(systemName: "camera").font(.system(size: 12)).foregroundStyle(.secondary)
-                        Text(exif.model)
-                    }.fixedSize()
-                    Text(exif.model).lineLimit(2).minimumScaleFactor(0.80).truncationMode(.middle)
+        let highISO = (Int(exif.iso) ?? 0) >= ExposureNotice.highISO
+        let date = shot.date.map { WallTime.time.string(from: $0) + (shot.xmp.date == nil ? "" : " · XMP") }
+        let dimensions = shot.info.width > 0 ? "\(shot.info.width) × \(shot.info.height) px" : nil
+        let metadata = [shot.camera, shot.date.map { WallTime.stamp.string(from: $0) }, dimensions, shot.name]
+            .compactMap { $0 }.joined(separator: "\n")
+
+        HStack(spacing: compact ? 10 : 18) {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 6) {
+                    Image(systemName: "camera").foregroundStyle(.secondary)
+                    Text(exif.model).truncationMode(.middle)
+                    if let date { Text(date).foregroundStyle(.secondary).fixedSize() }
                 }
-                .font(.system(size: 14, weight: .semibold))
-                .help(shot.camera)
-                Spacer(minLength: 0)
-                if let date = shot.date {
-                    Text(WallTime.time.string(from: date) + (shot.xmp.date == nil ? "" : " · XMP"))
-                        .monospacedDigit().fixedSize().help(WallTime.stamp.string(from: date))
-                }
-                Button { model.showInfo = false } label: {
-                    Image(systemName: "xmark").font(.system(size: 11, weight: .semibold))
-                        .frame(width: 20, height: 20)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).foregroundStyle(.secondary)
-                .accessibilityLabel("Bildinfo schließen").help("Bildinfo schließen · I")
-            }.font(.system(size: 12))
-            if exif.hasExposureData || notice?.iso != nil {
-                let iso = notice?.iso.map { String($0) } ?? exif.iso
-                let time = setting("Zeit", exif.exposure)
-                let aperture = setting("Blende", exif.aperture)
-                let sensitivity = setting("ISO", iso, warning: notice?.highISO == true)
-                let focalLength = setting("Brennweite", exif.focalLength)
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 5) {
-                        time
-                        aperture
-                        sensitivity
-                        focalLength
-                    }.frame(minWidth: 230, idealWidth: 230)
-                    VStack(spacing: 8) {
-                        HStack(spacing: 5) {
-                            time
-                            aperture
-                        }
-                        HStack(spacing: 5) {
-                            sensitivity
-                            focalLength
-                        }
+                .font(.system(size: 12, weight: .semibold))
+                .help(metadata)
+                HStack(spacing: compact ? 7 : 12) {
+                    if exif.hasExposureData {
+                        Text(exif.exposure)
+                        Text(exif.aperture)
+                        Text("ISO " + exif.iso)
+                            .foregroundStyle(highISO ? tint(.check) : Color.primary)
+                            .help(highISO ? "Hohe ISO · " + exif.iso : "ISO " + exif.iso)
+                        Text(exif.focalLength)
+                    } else {
+                        Text(dimensions ?? "Keine EXIF-Daten").foregroundStyle(.secondary)
                     }
                 }
+                .font(.system(size: compact ? 13 : 15, weight: .semibold))
+                .minimumScaleFactor(0.78)
             }
-            if let notice { CompactExposure(model: model, notice: notice, pending: pending) }
-            HStack(spacing: 6) {
-                ViewThatFits(in: .horizontal) {
-                    Text(shot.name).fixedSize()
-                    Text(shot.source.name).minimumScaleFactor(0.8).truncationMode(.middle)
-                }.help(shot.name)
-                Spacer(minLength: 0)
-                if shot.info.width > 0 && shot.info.height > 0 {
-                    Text("\(shot.info.width) × \(shot.info.height) px").monospacedDigit().fixedSize()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Divider().frame(height: 38)
+            VStack(alignment: .leading, spacing: 6) {
+                assessment
+                if model.showOriginal {
+                    Text("Ohne Korrektur")
+                } else if let readout {
+                    CompactExposure(model: model, notice: readout.notice, pending: readout.pending)
+                } else {
+                    Text(shot.unreadable ? "Keine Messwerte" : "Messwerte …").foregroundStyle(.secondary)
                 }
-            }.lineLimit(1).font(.system(size: 12)).foregroundStyle(Color.primary.opacity(0.73))
-        }
-    }
-
-    private func setting(_ name: String, _ value: String, warning: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 4) {
-                Text(name)
-                if warning { Image(systemName: "exclamationmark.triangle.fill") }
             }
-            .font(.system(size: 11, weight: .medium)).lineLimit(1).minimumScaleFactor(0.74)
-            .foregroundStyle(warning ? tint(.check) : Color.primary.opacity(0.68))
-            Text(value).font(.system(size: 17, weight: .semibold)).monospacedDigit().lineLimit(1)
-                .minimumScaleFactor(0.72).foregroundStyle(warning ? tint(.check) : Color.primary)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-        .help(warning ? "Hohe ISO · \(value)" : "\(name) · \(value)")
+        .lineLimit(1).monospacedDigit().font(.system(size: 12, weight: .medium))
     }
 
     private var assessment: some View {
         let analysis = shot.analysis
         let faces = analysis?.regions.filter(\.face) ?? []
         let focus = Signal.focus(analysis?.features.first ?? .nan)
-        let check = shot.prediction?.uncertain == true || analysis?.uncertain == true
+        let check =
+            shot.prediction?.uncertain == true || analysis?.uncertain == true
             || faces.contains { [EyeStatus.closed, .visibleClosed, .mixed].contains($0.eyeStatus) }
         let details = explanation(faces, focus: focus.digits, check: check)
-        return HStack(spacing: 12) {
-            if let p = shot.prediction {
-                Text("KI  \(p.stars) ★").monospacedDigit()
-                if check {
-                    ViewThatFits(in: .horizontal) {
-                        Label("Prüfen", systemImage: "exclamationmark.triangle").fixedSize()
-                        Image(systemName: "exclamationmark.triangle")
-                    }
-                    .foregroundStyle(tint(.check))
-                    .layoutPriority(-1)
-                }
-            } else {
+        return HStack(spacing: compact ? 7 : 12) {
+            if let issue = shot.issue {
+                Label(issue, systemImage: "exclamationmark.triangle.fill").foregroundStyle(tint(.warning))
+            } else if analysis == nil {
                 Text(shot.unreadable ? "Analyse nicht verfügbar" : "Analyse läuft …")
-            }
-            Spacer(minLength: 0)
-            if focus.level != .unavailable {
-                metric("scope", focus.digits, focus.level)
-            }
-            if let value = FaceRating.score(faces) {
-                metric("faceid", String(value), Signal.face(faces))
+            } else {
+                metric("scope", "Schärfe", focus.digits, focus.level)
+                if let value = FaceRating.score(faces) {
+                    metric("faceid", "Gesicht", String(value), Signal.face(faces))
+                }
+                if check {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(tint(.check))
+                }
             }
         }
-        .font(.system(size: 12, weight: .medium)).foregroundStyle(Color.primary.opacity(0.74))
-        .lineLimit(1).minimumScaleFactor(0.80)
+        .font(.system(size: 12, weight: .semibold)).minimumScaleFactor(0.85)
         .contentShape(Rectangle())
         .help(details)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(details)
     }
 
-    private func metric(_ symbol: String, _ value: String, _ level: Signal) -> some View {
+    private func metric(_ symbol: String, _ label: String, _ value: String, _ level: Signal) -> some View {
         HStack(spacing: 4) {
-            Image(systemName: symbol)
-            Text(value).monospacedDigit().fontWeight(.semibold)
-        }.foregroundStyle(tint(level))
+            Image(systemName: symbol).foregroundStyle(tint(level))
+            Text(label)
+            Text(value).fontWeight(.bold).foregroundStyle(tint(level))
+        }
     }
 
     private func explanation(_ faces: [Region], focus: String, check: Bool) -> String {
-        var lines = [String]()
+        var lines = [shot.issue].compactMap { $0 }
         if let prediction = shot.prediction {
             let action = prediction.keep ? "Behalten" : "Zurückstellen"
             lines.append("KI · \(prediction.stars) ★ · " + action + (check ? " · Prüfen" : ""))
