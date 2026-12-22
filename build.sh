@@ -11,7 +11,10 @@ if [[ "${1:-}" == test ]]; then
 fi
 stage="$(mktemp -d .build/bundle.XXXXXX)"
 app="$stage/aussuacha.app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/Frameworks"
+sparkle=.build/artifacts/aussuacha/Sparkle
+ditto "$sparkle/Sparkle.xcframework/macos-arm64_x86_64/Sparkle.framework" "$app/Contents/Frameworks/Sparkle.framework"
+cp "$sparkle/LICENSE" "$app/Contents/Resources/Sparkle-LICENSE.txt"
 cp .build/release/aussuacha "$app/Contents/MacOS/"
 strip -S -x "$app/Contents/MacOS/aussuacha"
 cp Tools/Info.plist "$app/Contents/"

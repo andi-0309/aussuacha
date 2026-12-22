@@ -224,6 +224,7 @@ struct SettingsPanel: View {
             Toggle("Auto-advance after rating", isOn: $model.autoAdvance)
                 .toggleStyle(.switch).controlSize(.small)
                 .help("Move to the next photo after a star rating, Return or X.")
+            UpdatePreferences()
             Text("XMP color labels").font(.headline)
             Text(
                 "Label names must match your Adobe color labels exactly. Changes apply the next time you assign a color."

@@ -4,8 +4,8 @@
 <key>CFBundleName</key><string>aussuacha</string>
 <key>CFBundleDisplayName</key><string>aussuacha</string>
 <key>CFBundleIdentifier</key><string>de.lichtwahl.local</string>
-<key>CFBundleVersion</key><string>15</string>
-<key>CFBundleShortVersionString</key><string>1.7.3</string>
+<key>CFBundleVersion</key><string>16</string>
+<key>CFBundleShortVersionString</key><string>1.8.0</string>
 <key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>CFBundleLocalizations</key><array><string>en</string></array>
 <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
@@ -13,6 +13,16 @@
 <key>CFBundleExecutable</key><string>aussuacha</string>
 <key>CFBundleIconFile</key><string>AppIcon</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>SUAutomaticallyUpdate</key><true/>
+<key>SUEnableAutomaticChecks</key><true/>
+<key>SUEnableSystemProfiling</key><false/>
+<key>SUFeedURL</key><string>https://raw.githubusercontent.com/andi-0309/aussuacha/main/appcast.xml</string>
+<key>SUPublicEDKey</key><string>r6TdpaxPVSCUtlrleOCV9CY1gPc33PtLULyahPedJXM=</string>
+<key>SURequireFeedBundleIdentifier</key><true/>
+<key>SURequireSignedFeed</key><true/>
+<key>SUScheduledCheckInterval</key><integer>86400</integer>
+<key>SUShowReleaseNotes</key><false/>
+<key>SUVerifyUpdateBeforeExtraction</key><true/>
 <key>NSHighResolutionCapable</key><true/>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.photography</string>

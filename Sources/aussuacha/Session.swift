@@ -169,6 +169,7 @@ final class Scan {
     @ObservationIgnored var notesWork: DispatchWorkItem?
     @ObservationIgnored var dirty = Set<String>()
     @ObservationIgnored var refresh: DispatchWorkItem?
+    @ObservationIgnored weak var reviewWindow: NSWindow?
     @ObservationIgnored var monitor: Any?
     @ObservationIgnored let preload = NeighborPreload()
     @ObservationIgnored var anchor: String?

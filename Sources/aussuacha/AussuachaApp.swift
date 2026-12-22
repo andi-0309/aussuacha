@@ -59,6 +59,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
 
 struct AussuachaApp: App {
     @NSApplicationDelegateAdaptor(Delegate.self) var delegate
+    @StateObject private var updates = AppUpdates()
     @State private var model: Session = {
         #if DEBUG
             if Bundle.main.bundleIdentifier == "de.aussuacha.uitest" {
@@ -72,13 +73,20 @@ struct AussuachaApp: App {
     var body: some Scene {
         Window("aussuacha", id: "aussuacha") {
             Root(model: model)
+                .environmentObject(updates)
+                .background(ReviewWindow { model.reviewWindow = $0 })
                 .onAppear {
                     delegate.model = model
                     model.startKeys()
+                    updates.start()
                 }
         }
         .defaultSize(width: 1360, height: 875)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { updates.check() }
+                    .disabled(!updates.canCheck || model.busy || model.panel != nil)
+            }
             CommandGroup(replacing: .newItem) {
                 Button("Open folder…") { model.choose() }.keyboardShortcut("o")
                 Button("Rescan") { model.rescan() }
@@ -172,7 +180,7 @@ extension Session {
                 return e
             }
             guard let self, self.selected != nil, self.panel == nil,
-                NSApp.modalWindow == nil, let window = e.window ?? NSApp.keyWindow, window.isKeyWindow,
+                NSApp.modalWindow == nil, let window = e.window ?? NSApp.keyWindow, window.isKeyWindow, window === self.reviewWindow,
                 window.attachedSheet == nil, window.sheetParent == nil,
                 !(window.firstResponder is NSTextView)
             else { return e }
