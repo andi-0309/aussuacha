@@ -38,7 +38,9 @@ For an unrated photo, **X** rejects the displayed suggestion locally without set
 
 ## Review views
 
-Open the menu next to the folder or choose **Review → Review views**. Each preset starts across the folder and preserves sorting. You can still change any of the star, color, and camera filters.
+Hover over the button beside the folder to see what the current view includes. Click it for a short explanation of each view. Use the arrow keys and Return to choose one, or Escape to close the list. You can also use **Review → Review views**.
+
+Choosing a preset resets the star, color, and camera filters across the folder and keeps your sort order. A checkmark follows the active view, even when you narrow a selection with another camera or color. If your filters no longer match a preset, the button shows **Custom filters**.
 
 | View | What you see |
 |---|---|
@@ -58,7 +60,7 @@ The face tiles follow the closest matches in position and size. If there is no m
 - **Similar picks** looks for selected photos in one series with very similar composition and comparable facial expressions.
 - **Sharper alternatives** looks for a similar unselected frame with a substantial focus advantage.
 - **Possible blinks** checks visible closed eyes on prominent faces. A missing eye alone does not trigger a warning.
-- **Technical warnings** covers soft focus, corrections of at least ±2 EV, measured noise of σ 5 or more, and substantial clipping. The final check uses a higher clipping threshold than the preview, 1% for RAW and 0.5% for other formats.
+- **Technical warnings** covers soft focus, corrections of at least ±2 EV, measured noise of σ 5 or more, and large areas at risk of losing highlight detail. The final check flags at least 1% of the frame at risk in a RAW file or at least 0.5% saturated in other formats.
 
 The app checks full-resolution measurements in the background. The status bar reports progress and any incomplete measurements. Leaving the check stops pending work. Press **Q** again to restore your filters and, when available, the photo you started from. The check never assigns or removes stars.
 
@@ -126,7 +128,7 @@ Each correction starts from the original EXIF timestamp and uses local camera ti
 
 The bottom bar shows the measurements for the current photo. Read sharpness, expression, exposure correction, noise, and highlight warnings on the left. The camera, shutter speed, aperture, ISO, and focal length appear on the right. The app follows the light or dark appearance of macOS.
 
-Press **H** for an unobstructed view. **H** or **Escape** restores the panels. The pointer hides after repeated keyboard navigation and returns when you move it. Face ratings fade after a short pause. Move the pointer across the image to reveal them or disable fading in **Settings**. Use **… → Photo display** for face boxes, exposure, and highlight controls.
+Press **H** for an unobstructed view. **H** or **Escape** restores the panels. The pointer hides after repeated keyboard navigation and returns when you move it. Face ratings fade after a short pause. Move the pointer across the image to reveal them or disable fading in **Settings**. Use **… → Photo display** for face boxes, exposure, and highlight controls. **Face close-ups** and **Pan view** follow the visible panel as you move between photos.
 
 ### Eyes, expression, and sharpness
 
@@ -144,8 +146,9 @@ In a profile shot, one clearly visible eye is enough. An obscured eye carries no
 ### Exposure, highlights, and noise
 
 - **A** toggles auto exposure. The app meters the inner area of each detected face and gives more weight to larger faces. With no faces, it meters the main object, then falls back to the frame if there is no clear subject. The correction is limited to ±3.0 EV. Hover over the EV value to see which area was used. Hold **V** to compare the unadjusted preview. Corrections leave the original photo and XMP development settings unchanged.
-- **J** highlights areas at risk of clipping. Red marks affected pixels before correction. Orange marks additional pixels after brightening. For RAW files, the automatic warning appears when the affected area reaches 0.3% of the frame. The overlay also shows smaller areas. The preview cannot tell you how much detail you can recover from the RAW file.
-- **Noise σ** estimates variation in smooth areas at full resolution after the preview correction. With auto exposure off, it measures the original rendering. Highlight warning colors are excluded. The app shows the higher of the luminance and color noise estimates and flags values of 5 or more on a 0–255 scale. The estimate may be unavailable if too few smooth areas qualify. Separate alerts appear at ISO 3200 or above and for exposure corrections of at least 2.0 EV in either direction.
+- **J** toggles a single red overlay. On RAW photos, red means highlight detail may be hard to recover. The app checks bright areas in a separate, reduced RAW rendering at −2 EV. It looks for broad, flat whites across all color channels and ignores isolated reflections. White fabric that still shows texture should usually stay clear. Changing auto exposure leaves this check unchanged.
+- The sun icon shows the estimated area at risk. The RAW warning lights up at 0.3% of the frame. **J** can still reveal smaller patches. A dash means no estimate is available. The result depends on the macOS RAW decoder, so confirm important details in your editor. For other formats, red marks channel saturation in the original image.
+- **Noise σ** estimates variation in smooth areas at full resolution after the preview correction. With auto exposure off, it measures the original rendering. The red overlay is excluded. The app shows the higher of the luminance and color noise estimates and flags values of 5 or more on a 0–255 scale. The estimate may be unavailable if too few smooth areas qualify. Separate alerts appear at ISO 3200 or above and for exposure corrections of at least 2.0 EV in either direction.
 
 For supported RAW files, the main preview and face crops use the same rendering as the 100% view. The app preloads up to three nearby frames in each direction in the current filtered order. A preview may take a moment on first use, after a large jump, or after toggling A or J. Thumbnails and fallback previews may use the embedded camera JPEG. The preview does not apply Adobe profiles or XMP development settings.
 

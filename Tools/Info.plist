@@ -4,8 +4,8 @@
 <key>CFBundleName</key><string>aussuacha</string>
 <key>CFBundleDisplayName</key><string>aussuacha</string>
 <key>CFBundleIdentifier</key><string>de.lichtwahl.local</string>
-<key>CFBundleVersion</key><string>18</string>
-<key>CFBundleShortVersionString</key><string>1.9.0</string>
+<key>CFBundleVersion</key><string>19</string>
+<key>CFBundleShortVersionString</key><string>1.9.1</string>
 <key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>CFBundleLocalizations</key><array><string>en</string></array>
 <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>

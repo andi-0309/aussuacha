@@ -30,10 +30,10 @@
 | --- | --- |
 | **Photo only** | Press <kbd>H</kbd> to hide the panels and ratings. Press it again to restore the workspace. |
 | **Faces** | The number on each face scores eye openness and expression. The arc shows sharpness. With no faces in view, you can pan a 100% crop. |
-| **Exposure** | Auto exposure meters faces or the main subject. A warning appears at ±2.0 EV. Hold <kbd>V</kbd> for the unadjusted preview. Press <kbd>J</kbd> to check highlights. Noise is measured after correction at full resolution. |
+| **Exposure** | Auto exposure meters faces or the main subject. A warning appears at ±2.0 EV. Hold <kbd>V</kbd> for the unadjusted preview. Press <kbd>J</kbd> to see which RAW highlights may be hard to recover. Noise is measured after correction at full resolution. |
 | **Filmstrip** | Gold stars show your saved rating. A green check suggests one star. Numbers from 0 to 9 rank alternatives, with 9 closest to a pick. Press <kbd>S</kbd> to collapse other series. |
 | **Filters** | Click **1 ★** and **2 ★** to see either rating. Select multiple colors the same way, then narrow the results by camera. Click any active filter to remove it. |
-| **Review views** | Switch between the first pass, the 1–3 star selection, black-and-white edits, highlights, and series without a pick. [How the views work](docs/Guide.md#review-views) |
+| **Review views** | Hover beside the folder to see what the active view includes. Click for a [list of views](docs/assets/review-views.png) with one-line descriptions and a checkmark beside the current choice. [How the views work](docs/Guide.md#review-views) |
 | **Personal Selection** | The app learns locally how expression, focus, and framing interact in the photos you choose. It uses no fixed quota and gives no preference to the first shot in a group. |
 
 **Your original photos stay intact.** aussuacha saves ratings, color labels, and capture time corrections to XMP sidecars. Return can replace an existing rating. Try the [Lightroom Classic and Bridge workflow](docs/Guide.md#xmp-and-adobe) on copies first, especially for JPEG and DNG.
@@ -80,6 +80,10 @@ open .build/aussuacha.app
 Run `./Tools/dmg.sh` to package the app and guide and generate the checksum. The [macOS workflow](.github/workflows/macos.yml) checks changes and publishes tagged releases after testing.
 
 ## Testing and limitations
+
+In 1.9.1 the single red overlay estimates highlight risk from a separate −2 EV RAW rendering. An independent local comparison with sensor samples from 12 Nikon NEFs found broad saturation in two frames. The overlay flagged those two and stayed clear on the other ten. This small check covers one workflow. The app uses the macOS RAW decoder, and other cameras and editing software may recover different amounts of detail.
+
+Tests cover bright fabric with texture, single-channel saturation, isolated glints, missing RAW results, overlay alignment, changes to auto exposure, and old cached previews. We also checked native macOS menu states, view descriptions, and filtered views with synthetic photos in light and dark windows.
 
 For 1.9.0 we tested review presets, filtered series covers, comparison without accidental edits, face alignment, quality thresholds, and cancellation of background checks. A separate local run rendered synthetic photos in light and dark windows from 1,000 to 1,570 points wide. It checked the return from a comparison and quality check, hidden panels, and fading face ratings. We also verified that local training decisions survive an upgrade and that reversing frame order preserves the recommendations.
 
