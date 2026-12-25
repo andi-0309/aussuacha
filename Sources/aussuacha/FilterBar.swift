@@ -30,29 +30,22 @@ struct FilterCounts: Equatable {
 
     func index(of label: String) -> Int? { aliases[label] }
 
+    // Both counts and filtering use the same slot for equivalent XMP labels.
+    func color(for label: String?) -> ColorFilter {
+        guard let label, !label.isEmpty else { return .unlabelled }
+        if let i = index(of: label) { return .slot(i) }
+        return .custom(label)
+    }
+
     fileprivate mutating func count(rating: Int?, label: String?) {
         // The rejected XMP value -1 is distinct from an absent rating or 0.
         let n = rating ?? 0
         if stars.indices.contains(n) { stars[n] += 1 }
-        guard let label, !label.isEmpty else {
-            noColor += 1
-            return
+        switch color(for: label) {
+        case .unlabelled: noColor += 1
+        case .slot(let i): colors[i] += 1
+        case .custom(let name): other[name, default: 0] += 1
         }
-        if let i = index(of: label) { colors[i] += 1 } else { other[label, default: 0] += 1 }
-    }
-
-    fileprivate func matches(_ label: String?, color: String) -> Bool {
-        if color.isEmpty { return true }
-        guard let label, !label.isEmpty else { return color == Self.unlabelled }
-        if color == Self.unlabelled { return false }
-        if let i = index(of: color) { return index(of: label) == i }
-        return label == color
-    }
-}
-
-extension Session {
-    func matches(_ s: Shot, color: String) -> Bool {
-        color.isEmpty || filterCounts.matches(s.xmp.label, color: color)
     }
 }
 
@@ -90,22 +83,30 @@ private struct CountButton<Mark: View>: View {
         .accessibilityLabel(title)
         .accessibilityValue(text)
         .accessibilityAddTraits(active ? .isSelected : [])
-        .help("\(title) · \(text)\n\(active ? "Remove this filter" : "Filter by this value")")
+        .help("\(title) · \(text)\n\(active ? "Remove this filter" : "Click to include this value. You can select several.")")
     }
 }
 
 struct FilterBar: View {
     @Bindable var model: Session
 
+    private var selectedCustomLabels: [String] {
+        model.query.colors.compactMap { color in
+            if case .custom(let name) = color { return name }
+            return nil
+        }.sorted()
+    }
+
     var body: some View {
         GeometryReader { area in
-            let width = area.size.width - (model.filterCounts.other.isEmpty ? 0 : 28)
+            let custom = selectedCustomLabels
+            let width = area.size.width - (model.filterCounts.other.isEmpty && custom.isEmpty ? 0 : 28)
             let compact = width < 790
             let labels = width >= 1080
             let cameraWidth: CGFloat = compact ? 122 : width < 865 ? 153 : 194
             HStack(spacing: compact ? 4 : 9) {
                 ratings(labels: labels)
-                colors(labels: labels)
+                colors(labels: labels, custom: custom)
                 camera(width: width < 685 ? nil : cameraWidth, compact: compact)
                 ordering(compact: compact)
                 reset
@@ -120,12 +121,12 @@ struct FilterBar: View {
             if labels { Text("Stars").font(.callout.weight(.medium)).fixedSize() }
             HStack(spacing: 1) {
                 ForEach(0...5, id: \.self) { i in
-                    let active = model.query.stars == i
+                    let active = model.query.stars.contains(i)
                     let title =
                         i == 0 ? "0 stars and unrated photos" : "\(i) \(i == 1 ? "star" : "stars")"
                     CountButton(
                         title: title, count: model.filterCounts.stars[i], active: active,
-                        choose: { model.query.stars = active ? -2 : i }
+                        choose: { model.query.toggleStar(i) }
                     ) {
                         HStack(spacing: 2) {
                             Text(String(i)).font(.system(size: 12, weight: .semibold)).monospacedDigit()
@@ -140,30 +141,27 @@ struct FilterBar: View {
         }
     }
 
-    private func colors(labels: Bool) -> some View {
+    private func colors(labels: Bool, custom: [String]) -> some View {
         let counts = model.filterCounts
-        let current = model.query.color
-        let custom = !current.isEmpty && current != FilterCounts.unlabelled && counts.index(of: current) == nil
+        let current = model.query.colors
         return HStack(spacing: 8) {
             if labels { Text("Color").font(.callout.weight(.medium)).fixedSize() }
             HStack(spacing: 1) {
                 CountButton(
                     title: FilterCounts.unlabelled, count: counts.noColor,
-                    active: current == FilterCounts.unlabelled,
-                    choose: {
-                        model.query.color = current == FilterCounts.unlabelled ? "" : FilterCounts.unlabelled
-                    }
+                    active: current.contains(.unlabelled),
+                    choose: { model.query.toggleColor(.unlabelled) }
                 ) {
                     Image(systemName: "circle.slash").font(.system(size: 13, weight: .medium))
                 }
                 ForEach(0..<5, id: \.self) { i in
-                    let active = counts.index(of: current) == i
+                    let active = current.contains(.slot(i))
                     let label = model.labelNames[i]
                     let name = Session.colors[i]
                     CountButton(
                         title: label == name ? name : "\(name) · \(label)", count: counts.colors[i],
                         active: active,
-                        choose: { model.query.color = active ? "" : label }
+                        choose: { model.query.toggleColor(.slot(i)) }
                     ) {
                         Circle()
                             .fill(Color.picks[i])
@@ -174,25 +172,26 @@ struct FilterBar: View {
             }
             .padding(2)
             .background(Color.control, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-            if !counts.other.isEmpty || custom {
+            if !counts.other.isEmpty || !custom.isEmpty {
                 Menu {
-                    Button("All colors") { model.query.color = "" }
+                    Button("All colors") { model.query.colors.removeAll() }
                     Divider()
-                    ForEach(counts.other.keys.sorted(), id: \.self) { name in
+                    // Keep the last selected label removable after a rescan or edit.
+                    ForEach(Set(counts.other.keys).union(custom).sorted(), id: \.self) { name in
                         Button {
-                            model.query.color = current == name ? "" : name
+                            model.query.toggleColor(.custom(name))
                         } label: {
                             let text = "\(name)  (\(counts.other[name, default: 0]))"
-                            if current == name { Label(text, systemImage: "checkmark") } else { Text(text) }
+                            if current.contains(.custom(name)) { Label(text, systemImage: "checkmark") } else { Text(text) }
                         }
                     }
                 } label: {
                     Image(systemName: "ellipsis.circle")
-                        .foregroundStyle(custom ? Color.appBlue : Color.primary)
+                        .foregroundStyle(custom.isEmpty ? Color.primary : Color.appBlue)
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 .accessibilityLabel("More color labels")
-                .help(custom ? "Color · \(current)" : "More XMP color labels")
+                .help(custom.isEmpty ? "More XMP color labels" : "Color · \(custom.joined(separator: ", "))")
             }
         }
     }
@@ -268,14 +267,25 @@ func runFilterTests(_ directory: URL) throws {
     }
     guard counts.stars == [2, 1, 1, 1, 1, 1], counts.colors == [1, 0, 4, 0, 0],
         counts.noColor == 1, counts.other == ["Guest": 1, "Test": 1],
-        counts.matches("Genehmigt", color: "Grün"), counts.matches("Purple", color: "In Arbeit"),
-        counts.matches(nil, color: "No color label"), counts.matches(nil, color: ""),
-        counts.matches("Guest", color: "Guest"), !counts.matches("Test", color: "Guest"),
-        !counts.matches("Rot", color: "No color label"), !counts.matches(nil, color: "Gelb")
+        counts.color(for: "Genehmigt") == counts.color(for: "Grün"),
+        counts.color(for: "Purple") == counts.color(for: "In Arbeit"),
+        counts.color(for: nil) == .unlabelled, counts.color(for: "") == .unlabelled,
+        counts.color(for: "Guest") == .custom("Guest"), counts.color(for: "Test") != .custom("Guest"),
+        counts.color(for: "Rot") == .slot(0), counts.color(for: "No color label") != .unlabelled
     else { throw GalleryError.message("Folder counts and filter results don’t match.") }
     var custom = FilterCounts(labelNames: ["Private", "Team", "Print", "Archive", "Delivery"])
     custom.count(rating: 1, label: "Print")
-    guard custom.colors[2] == 1, custom.matches("Grün", color: "Print"),
-        custom.matches("Print", color: "Approved")
+    guard custom.colors[2] == 1, custom.color(for: "Grün") == custom.color(for: "Print"),
+        custom.color(for: "Print") == custom.color(for: "Approved")
     else { throw GalleryError.message("Custom color labels weren’t mapped correctly.") }
+
+    var query = Query()
+    query.toggleColor(.slot(2))
+    query.toggleColor(.custom("Guest"))
+    query.toggleColor(.unlabelled)
+    query.toggleColor(.custom("Test"))
+    query.toggleColor(.custom("Guest"))
+    let labels: [String?] = ["Guest", "Test", "Green", "Print", nil, "Rot"]
+    guard labels.filter({ query.colors.contains(custom.color(for: $0)) }) == ["Test", "Green", "Print", nil]
+    else { throw GalleryError.message("Custom labels, aliases and unlabelled photos did not combine.") }
 }

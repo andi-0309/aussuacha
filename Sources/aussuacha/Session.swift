@@ -10,13 +10,22 @@ enum Ordering: String, CaseIterable {
     case proposal = "AI pick"
     case rank = "Series favorite"
 }
+enum ColorFilter: Hashable {
+    case unlabelled
+    case slot(Int)
+    case custom(String)
+}
+
 struct Query: Equatable {
     var camera = ""
-    var stars = -2
-    var color = ""
+    var stars = Set<Int>()
+    var colors = Set<ColorFilter>()
     var sort = Ordering.date
     var reverse = false
-    var active: Bool { !camera.isEmpty || stars != -2 || !color.isEmpty }
+    var active: Bool { !camera.isEmpty || !stars.isEmpty || !colors.isEmpty }
+
+    mutating func toggleStar(_ rating: Int) { stars.formSymmetricDifference([rating]) }
+    mutating func toggleColor(_ color: ColorFilter) { colors.formSymmetricDifference([color]) }
 }
 struct FolderNotes: Codable {
     var seen = Set<String>()
@@ -550,8 +559,8 @@ final class Scan {
     }
     func matches(_ s: Shot, ignoringStars: Bool = false) -> Bool {
         if !query.camera.isEmpty && s.camera != query.camera { return false }
-        if !matches(s, color: query.color) { return false }
-        return ignoringStars || query.stars < -1 || (s.xmp.rating ?? 0) == query.stars
+        if !query.colors.isEmpty && !query.colors.contains(filterCounts.color(for: s.xmp.label)) { return false }
+        return ignoringStars || query.stars.isEmpty || query.stars.contains(s.xmp.rating ?? 0)
     }
     func setVisibleList(_ list: [Shot]) {
         if !list.elementsEqual(visible, by: { $0 === $1 }) { visible = list }
@@ -580,14 +589,19 @@ final class Scan {
         case .name: list.sort { Source.filenameOrder($0.source, $1.source) }
         case .camera: list.sort { $0.camera < $1.camera }
         case .label: list.sort { ($0.xmp.label ?? "") < ($1.xmp.label ?? "") }
-        case .rating:
-            // When all other shots have the same rating, preserve the
-            // held shot's position so the arrow keys follow the same order.
-            if held == nil { list.sort { ($0.xmp.rating ?? 0) > ($1.xmp.rating ?? 0) } }
+        case .rating: list.sort { ($0.xmp.rating ?? 0) > ($1.xmp.rating ?? 0) }
         case .proposal: list.sort { ($0.prediction?.stars ?? -1) > ($1.prediction?.stars ?? -1) }
         case .rank: list.sort { ($0.prediction?.best == true) && ($1.prediction?.best != true) }
         }
         if filter.reverse { list.reverse() }
+        // A new rating outside the filter must not reorder the other rating
+        // groups or move the current photo away from its previous neighbors.
+        if filter.sort == .rating, let held, let previous = visible.firstIndex(where: { $0 === held }),
+            let current = list.firstIndex(where: { $0 === held }), current != previous
+        {
+            list.remove(at: current)
+            list.insert(held, at: min(previous, list.count))
+        }
         setVisibleList(list)
         let target = prefer ?? selected
         if let s = target, list.contains(where: { $0 === s }) {

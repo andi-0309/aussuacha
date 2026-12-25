@@ -162,7 +162,7 @@ func runWorkflowTests(_ directory: URL) throws {
     // Staying on a rating must also work if the new value would hide
     // this shot. Keep the position, update counts and drop it on navigation.
     try check(!session.autoAdvance, "Auto-advance must be off by default")
-    session.query = Query(camera: n.camera, stars: 0, sort: .rating, reverse: true)
+    session.query = Query(camera: n.camera, stars: [0], sort: .rating, reverse: true)
     session.updateList()
     display(n2)
     let tokenBeforeRating = session.displayToken
@@ -179,14 +179,14 @@ func runWorkflowTests(_ directory: URL) throws {
     session.move(1)
     try check(
         session.selected === n && session.visible.map(\.id) == [late, n].map(\.id)
-            && session.query.stars == 0 && session.retainedRating == nil,
+            && session.query.stars == [0] && session.retainedRating == nil,
         "Rated photo stayed in the filtered view after navigating away")
     session.undo()
     try finish()
     try check(session.selected === n2 && session.visible.map(\.id) == filtered, "Undo in filtered view")
     session.undo(redo: true)
     try finish()
-    try check(session.selected === n2 && session.query.stars == 0, "Redo cleared the filter")
+    try check(session.selected === n2 && session.query.stars == [0], "Redo cleared the filter")
     session.query.camera = f.camera
     session.updateList()
     try check(
@@ -268,6 +268,74 @@ func runWorkflowTests(_ directory: URL) throws {
     session.color(0)
     try finish()
     try check(try disk(f).label == session.labelNames[0] && f.xmp.rating == 2, "Color label")
+
+    // The existing two-star red frame and the one-star blue frame should
+    // both survive the combined filters. Each extra frame misses one group.
+    do {
+        session.write([
+            Choice(f2, stars: 1, verdict: .manual, label: "Blue"),
+            Choice(early, stars: 3, verdict: .manual, label: "Red"),
+            Choice(n2, stars: 2, verdict: .manual, label: session.labelNames[3]),
+            Choice(late, stars: 1, verdict: .manual),
+        ], title: "Filter fixtures")
+        try finish()
+        let counts = session.filterCounts
+        session.query.sort = .rating
+        session.query.toggleStar(1)
+        session.updateList()
+        try check(session.visible.map(\.id) == [f2, late].map(\.id), "One-star filter")
+        session.query.toggleStar(2)
+        session.updateList()
+        try check(
+            session.visible.map(\.id) == [f, n2, f2, late].map(\.id) && session.selected === f2,
+            "Adding a second star filter replaced the first or moved the selection")
+        session.query.toggleColor(.slot(0))
+        session.updateList()
+        try check(session.visible.map(\.id) == [f.id], "Red must also match the selected ratings")
+        session.query.toggleColor(.slot(3))
+        session.autoAdvance = false
+        for reverse in [false, true] {
+            session.query.reverse = reverse
+            session.updateList()
+            let order = reverse ? [f2, n2, f] : [f, n2, f2]
+            try check(
+                session.visible.map(\.id) == order.map(\.id) && session.filterCounts == counts,
+                "Red and blue filters missed an alias or changed the folder counts")
+            display(f)
+            session.rate(3)
+            try finish()
+            try check(
+                session.retainedRating === f && session.visible.map(\.id) == order.map(\.id),
+                "Rating outside a multi-select filter changed the sorted order")
+            session.move(reverse ? -1 : 1)
+            try check(
+                session.selected === n2 && session.visible.count == 2 && session.retainedRating == nil,
+                "Navigation lost the next visible photo after a rating change")
+            session.undo()
+            try finish()
+        }
+        session.query.camera = f.camera
+        session.updateList()
+        try check(session.visible.map(\.id) == [f2, f].map(\.id), "Camera ignored the combined filters")
+        session.query.toggleColor(.slot(0))
+        session.updateList()
+        try check(session.visible.map(\.id) == [f2.id], "Removing red also removed blue")
+        session.query.toggleStar(1)
+        session.updateList()
+        try check(session.visible.isEmpty && session.selected == nil, "Removing one star also removed two")
+        session.query.toggleColor(.slot(3))
+        session.updateList()
+        try check(session.visible.map(\.id) == [f.id], "Clearing colors lost the star filter")
+        session.query.toggleStar(2)
+        session.updateList()
+        try check(session.visible.count == 3 && session.filterCounts == counts, "Camera filter lost")
+        session.query = Query()
+        session.updateList()
+        try check(session.visible.count == fixture.count && !session.query.active, "Reset filters")
+        session.undo()
+        try finish()
+        session.autoAdvance = true
+    }
 
     let a = try photo("A")
     let b = try photo("B")
@@ -367,11 +435,11 @@ func runWorkflowTests(_ directory: URL) throws {
             try disk(favorite).rating == 1 && disk(start).rating == nil && disk(second).rating == nil
                 && session.selected === start && session.comparisonReturn == nil,
             "Enter should rate only the displayed series favorite")
-        session.query.stars = 0
+        session.query.stars = [0]
         session.updateList()
         session.compareFavorite()
         try check(
-            session.selected === start && session.query.stars == 0
+            session.selected === start && session.query.stars == [0]
                 && !session.visible.contains { $0 === favorite },
             "Comparison escaped the active filter")
         session.query = Query()
@@ -403,13 +471,13 @@ func runWorkflowTests(_ directory: URL) throws {
     try check(
         session.visible.map(\.id) == [f, early, f2].map(\.id) && session.neighbor(1) === early,
         "Camera filter, reverse file name order, or navigation")
-    session.query.color = "Red"
+    session.query.colors = [.slot(0)]
     session.updateList()
     try check(session.visible.map(\.id) == [f.id], "Red filter missed the color label")
-    session.query.stars = 0
+    session.query.stars = [0]
     session.updateList()
     try check(session.visible.isEmpty && session.selected == nil, "Star filter ignored the color selection")
-    session.query.stars = 2
+    session.query.stars = [2]
     session.updateList()
     try check(
         session.selected === f && session.visible.count == 1 && session.marked == [arranged[0].id],
@@ -648,7 +716,7 @@ func runWorkflowTests(_ directory: URL) throws {
     session.rate()
     try finish()
     for shot in start[3..<18] { display(shot) }
-    session.query.stars = 3
+    session.query.stars = [3]
     session.updateList()
     try check(session.visible.count == 1 && session.filterCounts.stars[3] == 1, "Star filter or folder count")
     session.finishLearning()
