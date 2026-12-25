@@ -134,8 +134,8 @@ struct Workspace: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if !model.immersive {
-                topbar
+            if !model.immersive && !model.photoOnly {
+                topbar.disabled(model.comparison != nil)
                 if !model.skippedPaths.isEmpty {
                     Label(
                         "Unreadable items · \(model.skippedPaths.count). Check permissions and press ⌘R to rescan.",
@@ -148,9 +148,10 @@ struct Workspace: View {
             }
             if let shot = model.selected {
                 HStack(spacing: 0) {
-                    if model.film && !model.immersive {
+                    if model.film && !model.immersive && !model.photoOnly {
                         Filmstrip(model: model, width: filmWidth)
                             .frame(width: filmWidth)
+                            .allowsHitTesting(model.comparison == nil)
                             .overlay(alignment: .trailing) { filmHandle.offset(x: 4) }
                             .zIndex(1)
                         Divider()
@@ -158,10 +159,9 @@ struct Workspace: View {
                     GeometryReader { geo in
                         HStack(spacing: 0) {
                             Loupe(model: model, shot: shot)
-                            if model.inspector && (!model.immersive || model.zoom == 0) {
-                                let outside: CGFloat = model.immersive ? 0 : (model.film ? filmWidth + 44 : 43)
+                            if model.inspector && !model.photoOnly && (!model.immersive || model.zoom == 0) {
                                 let width = min(
-                                    model.detailWidth ?? ((geo.size.width + outside) * 0.27).rounded(),
+                                    model.detailWidth ?? Closeups.idealWidth(for: shot, area: geo.size),
                                     geo.size.width * 0.49)
                                 Closeups(model: model, shot: shot).frame(width: width)
                                     .overlay(alignment: .leading) { handle(width).offset(x: -3) }
@@ -170,13 +170,9 @@ struct Workspace: View {
                             }
                         }
                     }
-                    if !model.immersive {
-                        Divider()
-                        rail(shot)
-                    }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
                     .overlay(alignment: .topTrailing) {
-                        if model.immersive && model.zoom == 0 {
+                        if model.immersive && !model.photoOnly && model.zoom == 0 {
                             Button {
                                 NSApp.keyWindow?.toggleFullScreen(nil)
                             } label: {
@@ -186,25 +182,52 @@ struct Workspace: View {
                             }.buttonStyle(.plain).padding(12).help("Exit full screen · F")
                         }
                     }
+                    .onContinuousHover { phase in
+                        if case .active = phase {
+                            model.previousReviewKey = nil
+                            model.revealMarks()
+                        }
+                    }
+                    .overlay(alignment: .bottom) {
+                        if model.photoOnly, let preview = model.comparison {
+                            Text(compareCaption(preview)).font(.callout.weight(.medium))
+                                .foregroundStyle(.white).padding(8)
+                                .background(.black.opacity(0.7), in: Capsule()).padding(14)
+                        }
+                    }
                     .onPreferenceChange(ReadoutKey.self) { readout = $0 }
-                Divider()
-                DecisionBar(model: model, shot: shot, readout: readout?.forSelection(model.displayToken))
+                    .onChange(of: model.comparison?.displayed?.id) { model.revealMarks() }
+                    .onChange(of: shot.id + "-\(shot.prediction?.stars ?? -1)" + model.displayToken.uuidString,
+                              initial: true) {
+                        if model.selected === shot { model.displayedStars = shot.prediction?.stars }
+                    }
+                if !model.photoOnly {
+                    Divider()
+                    if let preview = model.comparison {
+                        comparisonBar(preview).allowsHitTesting(false)
+                    } else {
+                        DecisionBar(model: model, shot: shot, readout: readout?.forSelection(model.displayToken))
+                    }
+                }
             } else {
                 ContentUnavailableView {
                     Label(
                         model.scanning
                             ? "Reading folder…"
+                            : model.quality.remaining > 0 ? "Checking selected photos…"
                             : model.query.active ? "No matches" : "No supported photos",
                         systemImage: "photo.on.rectangle")
                 } actions: {
-                    if model.query.active {
+                    if model.query.isCheck {
+                        Button("Leave quality check") { model.toggleCheck() }
+                    } else if model.query.active {
                         Button("Show all") { model.query = Query() }
                     } else if !model.scanning {
                         Button("Open another folder") { model.choose() }
                     }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.canvas)
             }
-            if !model.immersive {
+            if !model.immersive && !model.photoOnly {
                 Divider()
                 status
             }
@@ -217,8 +240,12 @@ struct Workspace: View {
             model.immersive = false
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
-            if model.spaceDown != nil { model.releaseSpace(.infinity) }
-            model.originalKey = nil
+            model.endKeyboardReview()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { event in
+            if let window = event.object as? NSWindow, window === model.reviewWindow {
+                model.endKeyboardReview()
+            }
         }
         .onAppear { model.immersive = NSApp.mainWindow?.styleMask.contains(.fullScreen) == true }
     }
@@ -261,44 +288,30 @@ struct Workspace: View {
             )
             .help("Drag to resize · Double-click to reset")
     }
-    func rail(_ shot: Shot) -> some View {
-        let hasFaces = shot.hasFaces
-        return VStack(spacing: 8) {
-            SymbolButton(
-                "arrow.up.and.down.and.arrow.left.and.right",
-                hasFaces ? "Pan view · ⌘." : "Pan view · Period or ⌘.",
-                active: model.inspector && (!hasFaces || model.sideCenter != nil)
-            ) { model.toggleSidePan() }
-            Divider().frame(width: 25)
-            SymbolButton(
-                "plusminus.circle", "Auto exposure · A · Hold V to compare",
-                active: model.automaticExposure
-            ) {
-                model.automaticExposure.toggle()
-            }
-            SymbolButton("exclamationmark.triangle", "Highlight warning · J", active: model.showClipping) {
-                model.showClipping.toggle()
-            }
-            SymbolButton("clock.arrow.2.circlepath", "Sync camera clock · U") { model.panel = .clock }
-            // Keep the other controls stationary as detection results arrive.
-            if hasFaces {
-                Divider().frame(width: 25)
-                SymbolButton(
-                    "person.crop.rectangle.stack", "Faces · Period",
-                    active: model.inspector && model.sideCenter == nil
-                ) { model.toggleFaces() }
-                SymbolButton("face.smiling", "Expression and sharpness", active: model.faceMarks) {
-                    model.faceMarks.toggle()
-                }
-                SymbolButton("viewfinder", "Show face boxes", active: model.boxes) {
-                    model.boxes.toggle()
-                }
-            }
-            Spacer()
-            SymbolButton("keyboard", "Keyboard shortcuts and help") { model.panel = .guide }
-            SymbolButton("gearshape", "Personal Selection and Settings") { model.panel = .model }
-        }.frame(width: 42).padding(.vertical, 10)
+    private func compareCaption(_ preview: ComparisonPreview) -> String {
+        if preview.failed { return "Comparison unavailable" }
+        if preview.displayed == nil { return "Loading alternative…" }
+        return "Comparing  ·  " + preview.shot.source.name
     }
+
+    private func comparisonBar(_ preview: ComparisonPreview) -> some View {
+        let photo = preview.displayed ?? preview.source
+        let stats = preview.frame.map {
+            ImageReadout(selection: model.displayToken, notice: ExposureNotice(
+                exposure: $0.exposure, mode: $0.mode, iso: Int(CameraReadout(photo.info).iso),
+                noise: $0.noise, raw: $0.raw), pending: $0.noise == nil && !$0.raw)
+        }
+        return HStack {
+            PhotoNotes(model: model, shot: photo, readout: stats, compact: true)
+            VStack(spacing: 3) {
+                Text(compareCaption(preview)).font(.headline).foregroundStyle(Color.appBlue)
+                    .lineLimit(1).truncationMode(.middle)
+                Text("Release C to return").font(.callout).foregroundStyle(.secondary)
+            }.frame(maxWidth: 340)
+            CameraSummary(shot: photo, compact: true)
+        }.padding(.horizontal, 16).frame(height: 54).background(Color.panel)
+    }
+
     var topbar: some View {
         GeometryReader { bounds in
             let compact = bounds.size.width < 1250
@@ -314,7 +327,7 @@ struct Workspace: View {
             .padding(.horizontal, compact ? 6 : 10)
             .frame(width: bounds.size.width, height: bounds.size.height)
         }
-        .frame(height: 52)
+        .frame(height: 46)
     }
 
     private func navigation(compact: Bool, wide: Bool) -> some View {
@@ -341,30 +354,19 @@ struct Workspace: View {
             .frame(width: compact ? 36 : wide ? 116 : 88)
             .accessibilityLabel("Folder · \(folder)")
             .help(model.folder?.path ?? "Open folder")
-            Button {
-                model.rescan()
+            Menu {
+                ReviewViews(model: model)
             } label: {
-                HStack(spacing: 6) {
-                    if model.reloading {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Image(systemName: "arrow.clockwise").fontWeight(.semibold)
-                    }
-                    if wide { Text(model.reloading ? "Scanning…" : "Rescan").fontWeight(.medium) }
+                if compact {
+                    Image(systemName: model.query.pass?.symbol ?? "line.3.horizontal.decrease.circle")
+                } else {
+                    Text(model.query.viewName).lineLimit(1).truncationMode(.tail)
                 }
-                .font(.system(size: 12))
-                .foregroundStyle(model.needsReload ? Color.appBlue : Color.primary)
-                .frame(width: wide ? 112 : 30, height: 29)
-                .background(
-                    model.needsReload ? Color.appBlue.opacity(0.16) : Color.control,
-                    in: RoundedRectangle(cornerRadius: 6)
-                )
-                .contentShape(Rectangle())
             }
-            .fixedSize().buttonStyle(.plain)
-            .help("Check this folder and its subfolders for changes and new photos · ⌘R")
-            .accessibilityLabel("Rescan")
-            .disabled(!model.canRescan)
+            .menuStyle(.borderlessButton)
+            .frame(width: compact ? 35 : wide ? 150 : 115)
+            .accessibilityLabel("Review views · " + model.query.viewName)
+            .help("Review views · " + model.query.viewName + " · Q for quality check")
             SymbolButton("sidebar.left", "Filmstrip · Y", active: model.film) { model.film.toggle() }
         }
     }
@@ -372,8 +374,8 @@ struct Workspace: View {
     private func zoomControls(compact: Bool, wide: Bool) -> some View {
         HStack(spacing: compact ? 2 : 5) {
             // Reserve the slider width so that zooming never moves the filters.
-            let sliderWidth: CGFloat = compact ? 54 : wide ? 100 : 75
-            if model.zoom > 0 {
+            let sliderWidth: CGFloat = wide ? 82 : 0
+            if wide && model.zoom > 0 {
                 Slider(
                     value: Binding(
                         get: { log2(max(0.25, model.zoom)) },
@@ -391,7 +393,7 @@ struct Workspace: View {
                 if compact {
                     Image(systemName: "arrow.down.right.and.arrow.up.left").frame(width: 30)
                 } else {
-                    Text("Fit").fontWeight(model.zoom == 0 ? .semibold : .regular).frame(width: 76)
+                    Text("Fit").fontWeight(model.zoom == 0 ? .semibold : .regular).frame(width: 36)
                 }
             }
             .buttonStyle(.plain)
@@ -426,8 +428,8 @@ struct Workspace: View {
                 Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Choose zoom level")
-            SymbolButton("arrow.up.left.and.arrow.down.right", "Full screen · F") {
-                NSApp.keyWindow?.toggleFullScreen(nil)
+            SymbolButton("sidebar.right", "Close-ups · Period", active: model.inspector) {
+                model.inspector.toggle()
             }
             more
         }
@@ -448,12 +450,26 @@ struct Workspace: View {
                     .disabled(!model.canRescan)
             }
             if model.failed > 0 { Text("\(model.failed) unreadable").foregroundStyle(.orange) }
-            Text("\(model.keptCount) selected  ·  AI suggests 1 ★ for \(model.suggestedCount)")
-                .help("The AI reviews every readable photo and suggests 0 stars for the rest.")
+            Text("\(model.keptCount) selected")
+                .help("AI suggests one star for \(model.suggestedCount) photos")
+            if model.query.review != .all {
+                if model.quality.remaining > 0 { Text("Measuring · \(model.quality.remaining) left") }
+                if model.quality.incomplete > 0 {
+                    Text("\(model.quality.incomplete) incomplete").help("Native measurements unavailable")
+                }
+                if let shot = model.selected, let issue = model.quality.findings[shot.id] {
+                    Text(issue.summary).foregroundStyle(Color.primary).help(issue.summary)
+                    if model.comparisonAlternative(for: shot) != nil { Text("Hold C").foregroundStyle(Color.appBlue) }
+                } else if model.retainedRating != nil {
+                    Text("Outside this view · Move on to hide")
+                }
+            }
             if !model.marked.isEmpty { Text("\(model.marked.count) marked").foregroundStyle(Color.appBlue) }
             Spacer()
             if model.busy {
                 Text("Saving…")
+            } else if model.comparison != nil {
+                Text("Read-only comparison")
             } else if model.reloading {
                 Text("Checking for new photos…").foregroundStyle(Color.primary)
             } else if !model.message.isEmpty {
@@ -464,11 +480,25 @@ struct Workspace: View {
             }
         }.monospacedDigit().buttonStyle(.plain).lineLimit(1).font(.caption).foregroundStyle(Color.fog).padding(
             .horizontal, 14
-        ).frame(height: 27)
+        ).frame(height: 22)
             .background(Color(nsColor: .windowBackgroundColor))
     }
     var more: some View {
         Menu {
+            Toggle("Collapse series", isOn: Bindable(model).collapseSeries)
+            Toggle("Photo only", isOn: Bindable(model).photoOnly).disabled(model.selected == nil)
+            Button("Full screen") { NSApp.keyWindow?.toggleFullScreen(nil) }
+            Menu("Photo display") {
+                Toggle("Auto exposure", isOn: Bindable(model).automaticExposure)
+                Toggle("Highlight warning", isOn: Bindable(model).showClipping)
+                Divider()
+                Toggle("Face ratings", isOn: Bindable(model).faceMarks)
+                Toggle("Face boxes", isOn: Bindable(model).boxes)
+                Button("Face close-ups") { model.toggleFaces() }.disabled(model.selected?.hasFaces != true)
+                Button("Pan view") { model.toggleSidePan() }.disabled(model.selected == nil)
+            }
+            Button("Sync camera clock…") { model.panel = .clock }.disabled(model.selected == nil)
+            Divider()
             Menu("Apply AI suggestions") {
                 Button("Current series (\(model.currentGroup.count))…") {
                     model.prepare(model.currentGroup, title: "Entire series")
@@ -510,59 +540,40 @@ struct RatingSummary: View {
     let model: Session
     let shot: Shot
     var body: some View {
-        HStack(spacing: 18) {
-            HStack(spacing: 10) {
-                Text(current).font(.system(size: 26, weight: .bold)).monospacedDigit().help(
-                    "XMP · \(shot.role)")
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Current rating").font(.system(size: 12, weight: .semibold))
-                    HStack(spacing: 5) {
-                        ForEach(1...5, id: \.self) { n in
-                            Button {
-                                model.rate(n)
-                            } label: {
-                                Image(systemName: (shot.xmp.rating ?? 0) >= n ? "star.fill" : "star").font(
-                                    .system(size: 17, weight: .medium)
-                                )
-                                .foregroundStyle(
-                                    (shot.xmp.rating ?? 0) >= n ? Color.primary : Color.primary.opacity(0.45))
-                            }.buttonStyle(.plain)
-                                .help(
-                                    [
-                                        "", "1 · Keep", "2 · Also edit in black and white",
-                                        "3 · Highlight for the couple", "4 stars", "5 stars",
-                                    ][n] + (model.autoAdvance ? " and advance" : ""))
+        let saved = shot.xmp.rating ?? 0
+        let gold = Color.theme(NSColor(srgbRed: 0.72, green: 0.44, blue: 0.02, alpha: 1), .systemYellow)
+        HStack(spacing: 15) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(shot.role).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                HStack(spacing: 4) {
+                    ForEach(1...5, id: \.self) { n in
+                        Button { model.rate(n) } label: {
+                            Image(systemName: saved >= n ? "star.fill" : "star")
+                                .font(.system(size: 18, weight: .semibold))
+                                .foregroundStyle(saved >= n ? gold : Color.primary.opacity(0.4))
                         }
-                        Button {
-                            model.rate(0)
-                        } label: {
-                            Image(systemName: "xmark.circle")
-                        }.buttonStyle(.plain).foregroundStyle(Color.fog).help(
-                            model.autoAdvance ? "0 stars and advance" : "0 stars")
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("\(n) stars")
+                        .help(["", "1 · Keep", "2 · Black and white", "3 · Highlights", "4 stars", "5 stars"][n]
+                            + (model.autoAdvance ? " and advance" : ""))
                     }
+                    Button { model.rate(0) } label: { Image(systemName: "xmark.circle") }
+                        .buttonStyle(.plain).foregroundStyle(Color.fog).help("0 stars")
                 }
-            }
-            Divider().frame(height: 38)
-            HStack(spacing: 10) {
-                Text(shot.prediction.map { "\($0.stars) ★" } ?? "–").font(.system(size: 26, weight: .bold))
-                    .monospacedDigit()
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(suggestionTitle).font(.system(size: 12, weight: .semibold))
-                    if let p = shot.prediction {
-                        HStack(spacing: 5) {
-                            Text(p.keep ? "Keep" : "No selection").font(
-                                .system(size: 15, weight: .semibold))
-                            if p.uncertain { Image(systemName: "questionmark.circle") }
-                        }.onChange(of: shot.id + "-\(p.stars)" + model.displayToken.uuidString, initial: true) {
-                            _, _ in
-                            if model.selected === shot { model.displayedStars = p.stars }
-                        }
-                    } else {
-                        Text(shot.unreadable ? "Unavailable" : "Analyzing…")
-                    }
-                }.frame(minWidth: 123, alignment: .leading)
-            }.foregroundStyle(Color.appBlue).contentShape(Rectangle())
-                .help(shot.prediction?.reason ?? "Press Return to accept the AI suggestion")
+            }.help("Saved rating · " + shot.role)
+            Divider().frame(height: 32)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(suggestionTitle).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                if let p = shot.prediction {
+                    HStack(spacing: 4) {
+                        Text(p.keep ? "1 ★  Keep" : "0 ★  Pass").font(.system(size: 13, weight: .semibold))
+                        if p.uncertain { Image(systemName: "questionmark.circle") }
+                    }.foregroundStyle(Color.appBlue)
+                } else {
+                    Text(shot.unreadable ? "Unavailable" : "Analyzing…")
+                }
+            }.frame(width: 98, alignment: .leading)
+                .help(shot.prediction?.reason ?? "Press Return to apply the suggestion")
         }.lineLimit(1).fixedSize()
     }
     private var suggestionTitle: String {
@@ -570,10 +581,6 @@ struct RatingSummary: View {
             return "AI · ↩  " + (n < 0 ? "×" : String(n)) + " → " + String(next) + " ★"
         }
         return model.scanning || model.analyzed < model.total ? "AI · Preliminary" : "AI pick  ↩"
-    }
-    private var current: String {
-        guard let n = shot.xmp.rating else { return "–" }
-        return n < 0 ? "×" : "\(n)"
     }
 }
 
@@ -602,12 +609,12 @@ struct DecisionBar: View {
             .padding(.horizontal, compact ? 12 : 20)
             .frame(width: area.size.width, height: area.size.height)
         }
-        .frame(height: 60).background(Color.panel)
+        .frame(height: 54).background(Color.panel)
     }
 
     private var colors: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Color label").font(.system(size: 12, weight: .semibold))
+            Text("Color label").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
             HStack(spacing: 6) {
                 ForEach(0..<5, id: \.self) { i in
                     Button {

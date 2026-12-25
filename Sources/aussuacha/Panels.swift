@@ -224,6 +224,9 @@ struct SettingsPanel: View {
             Toggle("Auto-advance after rating", isOn: $model.autoAdvance)
                 .toggleStyle(.switch).controlSize(.small)
                 .help("Move to the next photo after a star rating, Return or X.")
+            Toggle("Fade face ratings after a pause", isOn: $model.fadeMarks)
+                .toggleStyle(.switch).controlSize(.small)
+                .help("Move the pointer over the photo to bring the ratings back.")
             UpdatePreferences()
             Text("XMP color labels").font(.headline)
             Text(
@@ -282,6 +285,9 @@ struct Guide: View {
         ("X   ·   K", "Reject the suggestion or skip without deciding"),
         ("↑ ↓   ·   ← →", "Browse photos without rating or jump between series"),
         ("⌘↑ ↓", "Browse within a series"),
+        ("Hold C", "Preview the closest contender. Release to return without rating."),
+        ("S   ·   H", "Fold series or show the photo alone"),
+        ("Q", "Check the selection for gaps or quality issues. Press again to return."),
         ("B", "Jump to the visible series favorite and back"),
         ("A  ·  J", "Toggle auto exposure or highlight warnings"),
         ("Hold V", "See the original preview without highlight warnings"),

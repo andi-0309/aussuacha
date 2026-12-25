@@ -14,7 +14,8 @@ import SwiftUI
                     ("Image analysis", runImagingTests), ("Review", runWorkflowTests),
                     ("Subfolders", runFolderTests), ("Detail view", runDetailTests),
                     ("Rating indicators", runSignalTests), ("Face score", runFaceRatingTests),
-                    ("Face overlay", runOverlayTests),
+                    ("Face overlay", runOverlayTests), ("Filmstrip", runFilmstripTests),
+                    ("Compare", runComparisonTests), ("Review views", runReviewPassTests),
                     ("Zoom controls", runZoomTests), ("Camera metadata", runCameraReadoutTests),
                     ("Filters", runFilterTests), ("Preloading", runPreloadTests), ("Exposure", runExposureTests),
                     ("Exposure alerts", runExposureNoticeTests), ("Noise measurement", runNoiseTests),
@@ -105,6 +106,10 @@ struct AussuachaApp: App {
                     model.busy || model.panel != nil)
             }
             CommandMenu("Review") {
+                Menu("Review views") { ReviewViews(model: model) }.disabled(model.folder == nil)
+                Toggle("Collapse series", isOn: $model.collapseSeries)
+                Toggle("Photo only", isOn: $model.photoOnly).disabled(model.selected == nil)
+                Divider()
                 Button("Fit") { model.zoom = 0 }
                 Button("Zoom to subject at 100%") { model.startZoom(auto: true, factor: 1) }
                 if model.selected?.hasFaces == true {
@@ -169,6 +174,11 @@ extension Session {
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp]) { [weak self] e in
             if e.type == .keyUp {
+                if let self, self.comparisonKey == e.keyCode {
+                    self.endComparison()
+                    self.revealMarks()
+                    return nil
+                }
                 if let self, self.originalKey == e.keyCode {
                     self.originalKey = nil
                     return nil
@@ -179,7 +189,7 @@ extension Session {
                 }
                 return e
             }
-            guard let self, self.selected != nil, self.panel == nil,
+            guard let self, self.folder != nil, self.panel == nil,
                 NSApp.modalWindow == nil, let window = e.window ?? NSApp.keyWindow, window.isKeyWindow, window === self.reviewWindow,
                 window.attachedSheet == nil, window.sheetParent == nil,
                 !(window.firstResponder is NSTextView)
@@ -188,7 +198,16 @@ extension Session {
             let flags = e.modifierFlags
             let key = e.charactersIgnoringModifiers?.lowercased() ?? ""
             let code = e.keyCode
+            if self.comparison != nil {
+                if code == 53 { self.endComparison() }
+                return flags.contains(.command) && key == "q" ? e : nil
+            }
             if flags.contains(.control) { return e }
+            if flags.intersection([.command, .option]).isEmpty && key == "q" {
+                if !e.isARepeat { self.toggleCheck() }
+                return nil
+            }
+            guard self.selected != nil else { return e }
             if flags.contains(.option) {
                 guard ["+", "=", "-"].contains(key) else { return e }
                 self.resizeDetails(self.effectiveWidth + (key == "-" ? -32 : 32))
@@ -211,6 +230,9 @@ extension Session {
                 return nil
             }
             if e.isARepeat && !(123...126).contains(code) { return nil }
+            if (123...126).contains(code) || [36, 76].contains(code) || ["0","1","2","3","4","5","b","k","x"].contains(key) {
+                self.reviewKey(e.timestamp)
+            }
             switch code {
             case 36, 76: self.rate()
             case 125, 126: self.move(code == 125 ? 1 : -1)
@@ -219,6 +241,10 @@ extension Session {
                 if self.zoom > 0 { self.focus(self.regionIndex + n) } else { self.move(n, series: true) }
             case 53:
                 self.comparisonReturn = nil
+                if self.photoOnly {
+                    self.photoOnly = false
+                    return nil
+                }
                 if self.zoom > 0 {
                     self.zoom = 0
                 } else if self.sideCenter != nil && self.inspector && self.selected?.hasFaces == true {
@@ -237,6 +263,15 @@ extension Session {
                 case "a": self.automaticExposure.toggle()
                 case "v": self.originalKey = code
                 case "b": self.compareFavorite()
+                case "c":
+                    guard self.spaceDown == nil else { return nil }
+                    self.beginComparison()
+                    if self.comparison != nil {
+                        self.comparisonKey = code
+                        self.revealMarks()
+                    }
+                case "h": self.photoOnly.toggle()
+                case "s": self.collapseSeries.toggle()
                 case "j": self.showClipping.toggle()
                 case "e": self.zoom = 0
                 case "f": window.toggleFullScreen(nil)

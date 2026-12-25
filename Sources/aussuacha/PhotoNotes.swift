@@ -107,13 +107,13 @@ struct PhotoNotes: View {
 
     private func tint(_ level: Signal) -> Color {
         switch level {
-        case .good: .theme(NSColor(srgbRed: 0.03, green: 0.47, blue: 0.33, alpha: 1), .systemMint)
+        case .good: .primary
         case .check: .theme(NSColor(srgbRed: 0.61, green: 0.31, blue: 0.00, alpha: 1), .systemYellow)
         case .warning:
             .theme(
                 NSColor(srgbRed: 0.74, green: 0.055, blue: 0.13, alpha: 1),
                 NSColor(srgbRed: 1, green: 0.46, blue: 0.5, alpha: 1))
-        default: .appBlue
+        default: .secondary
         }
     }
 }
