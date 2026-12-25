@@ -43,9 +43,17 @@ final class NeighborPreload {
             if index > 0, visible[index - 1].id == old { direction = 1 }
             if index + 1 < visible.count, visible[index + 1].id == old { direction = -1 }
         }
-        let nearby = [1, -1, 2, -2, 3, -3].compactMap { offset -> Shot? in
+        var nearby = [1, -1, 2, -2, 3, -3].compactMap { offset -> Shot? in
             let i = index + offset * direction
             return visible.indices.contains(i) && !visible[i].unreadable ? visible[i] : nil
+        }
+        // Warm one extra fitted comparison without displacing either immediate
+        // neighbor from the native-resolution budget.
+        let immediate = Array(nearby.prefix(2))
+        if let candidate = session.comparisonAlternative(for: current),
+            candidate !== current, !nearby.contains(where: { $0 === candidate })
+        {
+            nearby.append(candidate)
         }
         let mode = DisplayMode(automatic: session.automaticExposure, warnings: session.showClipping)
         // A newly analyzed neighbor needs its own metered preview even when
@@ -66,7 +74,7 @@ final class NeighborPreload {
         window = next
         let cache = session.cache
         let sources = nearby.map(\.source)
-        let native = nativeSources(nearby, current: current, mode: mode, budget: cache.detailFrames.totalCostLimit)
+        let native = nativeSources(immediate, current: current, mode: mode, budget: cache.detailFrames.totalCostLimit)
         func retained(_ jobs: [String: Operation], _ keep: [Source]) -> [String: Operation] {
             jobs.filter { id, op in
                 guard !op.isFinished, !op.isCancelled else { return false }
@@ -140,7 +148,7 @@ final class NeighborPreload {
         }
         var available = Double(budget) - bytes(current)
         var result = [Source]()
-        for shot in nearby.prefix(2) {
+        for shot in nearby {
             let cost = bytes(shot)
             if cost <= available {
                 available -= cost

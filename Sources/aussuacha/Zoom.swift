@@ -17,6 +17,7 @@ extension Session {
     }
     func focusAfterAnalysis(_ shot: Shot) {
         guard selected === shot else { return }
+        revealMarks()
         if manual == nil { trackSubject(shot) }
         if !sideManual || sideCenter == nil { chooseInspector(for: shot) }
     }

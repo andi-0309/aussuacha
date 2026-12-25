@@ -10,6 +10,7 @@ struct RAWPreview: Codable {
     // usage. A missing or mismatched format invalidates the exposure and noise.
     private static let currentVersion = 2
     let version: Int
+    var isCurrent: Bool { version == Self.currentVersion }
     let mode: DisplayMode
     let exposure: PreviewExposure
     let noise: NoiseMeasurement?

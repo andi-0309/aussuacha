@@ -210,35 +210,41 @@ struct Loupe: View {
         let detail = model.zoom > 0
         ZStack {
             (model.immersive && !clock ? Color.black : Color.canvas).onTapGesture {
-                if model.immersive && !clock { NSApp.keyWindow?.toggleFullScreen(nil) }
+                if model.immersive && !clock && !model.photoOnly { NSApp.keyWindow?.toggleFullScreen(nil) }
             }
-            PhotoLoad(model: model, shot: shot, size: detail ? 0 : 1600, active: !clock, clock: clock) { cg in
+            PhotoLoad(model: model, shot: shot, size: detail ? 0 : 1600, active: !clock, clock: clock) { original in
+                let preview = !clock && model.comparison?.source === shot ? model.comparison : nil
+                let displayed = preview?.displayed ?? shot
+                let cg = preview?.image(original: model.showOriginal) ?? original
                 if detail {
+                    let center = preview?.visibleAlignment?.aligned(model.center) ?? model.center
                     DetailViewport(
-                        image: cg, zoom: max(0.25, model.zoom), center: model.center,
+                        image: cg, zoom: max(0.25, model.zoom), center: center,
                         onPan: { p in
                             model.center = p
                             if !clock { model.manual = p }
-                        }, onZoom: { model.zoom = $0 }, onExit: { model.zoom = 0 }
+                        }, onZoom: { model.zoom = $0 }, onExit: { model.zoom = 0 },
+                        showsNavigator: clock || !model.photoOnly, readOnly: preview != nil
                     )
                     .overlay {
-                        if !clock && !model.showOriginal && model.faceMarks {
+                        if !clock && !model.photoOnly && !model.showOriginal && model.showsFaceMarks {
                             GeometryReader { area in
                                 let map = DetailGeometry(
                                     area: area.size, pixels: CGSize(width: cg.width, height: cg.height),
-                                    scale: displayScale, zoom: max(0.25, model.zoom), center: model.center)
-                                FaceOverlay(model: model, shot: shot, picture: map.picture, area: area.size)
+                                    scale: displayScale, zoom: max(0.25, model.zoom), center: center)
+                                FaceOverlay(model: model, shot: displayed, picture: map.picture, area: area.size)
                             }.allowsHitTesting(false)
                         }
                     }
                     .accessibilityLabel("Full resolution at \(Int((model.zoom*100).rounded()))%")
                 } else {
-                    fit(cg)
+                    fit(cg, displayed: displayed)
                 }
             }.id("\(shot.id)-\(detail)")
         }.clipped()
+        .allowsHitTesting(clock || model.comparison == nil)
     }
-    private func fit(_ cg: CGImage) -> some View {
+    private func fit(_ cg: CGImage, displayed: Shot) -> some View {
         GeometryReader { geo in
             let factor = min(geo.size.width / CGFloat(cg.width), geo.size.height / CGFloat(cg.height))
             let w = CGFloat(cg.width) * factor
@@ -246,10 +252,10 @@ struct Loupe: View {
             Image(decorative: cg, scale: 1).resizable().interpolation(.high)
                 .frame(width: w, height: h)
                 .overlay {
-                    if !clock && !model.showOriginal {
+                    if !clock && !model.photoOnly && !model.showOriginal {
                         let size = CGSize(width: w, height: h)
                         FaceOverlay(
-                            model: model, shot: shot, picture: CGRect(origin: .zero, size: size), area: size)
+                            model: model, shot: displayed, picture: CGRect(origin: .zero, size: size), area: size)
                     }
                 }
                 .contentShape(Rectangle())
@@ -258,7 +264,7 @@ struct Loupe: View {
                     if !clock { NSApp.keyWindow?.makeFirstResponder(nil) }
                     let target = CGPoint(x: p.x / w, y: p.y / h)
                     let faces = shot.faceRegions
-                    if !clock, !model.showOriginal, model.faceMarks,
+                    if !clock, !model.photoOnly, !model.showOriginal, model.showsFaceMarks,
                         let i = faces.firstIndex(where: { face in
                             FacePlacement(face.rect, picture: CGRect(x: 0, y: 0, width: w, height: h))
                                 .hit.contains(p)
@@ -285,6 +291,22 @@ struct Loupe: View {
 struct Closeups: View {
     let model: Session
     let shot: Shot
+
+    // Adapt the automatic width in discrete steps so small tracking changes
+    // don't shift the main photo within a burst. Manual resizing takes priority.
+    static func idealWidth(for shot: Shot, area: CGSize) -> CGFloat {
+        let faces = shot.faceRegions
+        let width = max(1, area.width)
+        guard !faces.isEmpty else { return min(width * 0.49, max(188, (width * 0.31).rounded())) }
+        let pixels = faces.map { $0.rect.width * CGFloat(shot.info.width) }.sorted()
+        let median = pixels[pixels.count / 2]
+        let step: CGFloat = median < 180 ? -32 : median > 500 ? 32 : 0
+        let fraction: CGFloat = faces.count == 1 ? 0.28 : faces.count == 2 ? 0.31 : faces.count <= 6 ? 0.36 : 0.40
+        let target = (width * fraction / 32).rounded() * 32 + step
+        let ceiling = max(188, area.height * (faces.count == 1 ? 0.82 : 1.15))
+        return min(width * 0.49, ceiling, max(188, target))
+    }
+
     var body: some View {
         let faces = shot.faceRegions
         let center = model.sideCenter ?? (faces.isEmpty ? model.subjectPoint(shot) : nil)
@@ -292,79 +314,129 @@ struct Closeups: View {
             Color.canvas
             // The face grid can already use the exposed preview. Explicit
             // 100% inspection always waits for the full native resolution.
-            PhotoLoad(model: model, shot: shot, size: center == nil ? 1600 : 0) { image in
+            PhotoLoad(model: model, shot: shot, size: center == nil ? 1600 : 0) { original in
+                let preview = model.comparison?.source === shot ? model.comparison : nil
+                let alignment = preview?.visibleAlignment
+                let image = preview?.image(original: model.showOriginal) ?? original
                 if let center {
                     DetailViewport(
-                        image: image, zoom: model.sideZoom, center: center,
+                        image: image, zoom: model.sideZoom, center: alignment?.aligned(center) ?? center,
                         onPan: { p in
                             model.sideManual = true
                             model.sideCenter = p
-                        }, onZoom: { model.sideZoom = $0 }, onExit: { model.showFaceGrid() }
+                        }, onZoom: { model.sideZoom = $0 }, onExit: { model.showFaceGrid() },
+                        showsNavigator: !model.photoOnly, readOnly: preview != nil
                     )
                     .accessibilityLabel("Pan view")
                     .overlay(alignment: .bottom) {
-                        HStack(spacing: 4) {
-                            if !faces.isEmpty {
-                                SymbolButton("square.grid.2x2", "Show all faces") {
-                                    model.showFaceGrid()
-                                }
-                                Divider().frame(height: 16)
-                            }
-                            SymbolButton("minus", "Zoom out") {
-                                model.sideZoom = Session.zoomSteps.last { $0 < model.sideZoom - 0.001 } ?? 0.25
-                            }
-                            Button("\(Int((model.sideZoom*100).rounded()))%") { model.sideZoom = 1 }
-                                .buttonStyle(.plain).monospacedDigit().frame(minWidth: 48).help("Actual size")
-                            SymbolButton("plus", "Zoom in") {
-                                model.sideZoom = Session.zoomSteps.first { $0 > model.sideZoom + 0.001 } ?? 8
-                            }
-                        }.padding(.horizontal, 4).background(
-                            .regularMaterial, in: RoundedRectangle(cornerRadius: 6)
-                        ).padding(.bottom, 10)
+                        if preview == nil && !model.photoOnly { panControls(hasFaces: !faces.isEmpty) }
                     }
                 } else if !faces.isEmpty {
-                    RegionSheet(model: model, image: image, regions: faces).id(shot.id)
+                    RegionSheet(originalWidth: (preview?.displayed ?? shot).info.width, model: model,
+                                image: image, regions: faces, alignment: alignment).id(shot.id)
                 }
             }.id(shot.id + (center == nil ? "-faces" : "-detail"))
         }.clipped()
+        .allowsHitTesting(model.comparison == nil)
+    }
+
+    private func panControls(hasFaces: Bool) -> some View {
+        HStack(spacing: 4) {
+            if hasFaces {
+                SymbolButton("square.grid.2x2", "Show all faces") {
+                    model.showFaceGrid()
+                }
+                Divider().frame(height: 16)
+            }
+            SymbolButton("minus", "Zoom out") {
+                model.sideZoom = Session.zoomSteps.last { $0 < model.sideZoom - 0.001 } ?? 0.25
+            }
+            Button("\(Int((model.sideZoom*100).rounded()))%") { model.sideZoom = 1 }
+                .buttonStyle(.plain).monospacedDigit().frame(minWidth: 48).help("Actual size")
+            SymbolButton("plus", "Zoom in") {
+                model.sideZoom = Session.zoomSteps.first { $0 > model.sideZoom + 0.001 } ?? 8
+            }
+        }.padding(.horizontal, 4).background(
+            .regularMaterial, in: RoundedRectangle(cornerRadius: 6)
+        ).padding(.bottom, 10)
     }
 }
 
+/// Maximize the area available to each portrait, allowing scrolling only
+/// when fitting the entire group would make individual details too small.
+struct FaceGridLayout {
+    let columns: Int
+    let cell: CGSize
+
+    init(width: CGFloat, height: CGFloat, count: Int) {
+        let n = max(1, count)
+        let limit = min(n, max(1, Int(width / 124)))
+        var best: CGFloat = -1
+        var chosen = 1
+        var size = CGSize.zero
+        for cols in 1...limit {
+            let rows = CGFloat((n + cols - 1) / cols)
+            let w = max(1, (width + 1) / CGFloat(cols) - 1)
+            let h = min((height + 1) / rows - 1, w * 1.28)
+            let score = min(w, h / 1.12)
+            if score > best {
+                best = score
+                chosen = cols
+                size = CGSize(width: w, height: max(min(w, 120), h))
+            }
+        }
+        columns = chosen
+        cell = size
+    }
+    // A very small face has too little detail to fill a tile. Include
+    // surroundings instead of enlarging the source beyond 2×. Keep the
+    // framing stable while a fitted preview upgrades to full resolution.
+    static func cropWidth(_ face: CGRect, bounds: CGSize, tile: CGSize, originalWidth: Int,
+                          displayScale: CGFloat) -> CGFloat {
+        let ratio = tile.width / tile.height
+        let portrait = max(face.width * bounds.width, face.height * bounds.height * ratio) * 1.02
+        let pixels = originalWidth > 0 ? CGFloat(originalWidth) : bounds.width
+        let minimum = tile.width * displayScale * 0.5 * bounds.width / max(1, pixels)
+        return min(bounds.width, bounds.height * ratio, max(portrait, minimum))
+    }
+
+}
+
 private struct RegionSheet: View {
+    @Environment(\.displayScale) private var displayScale
+    let originalWidth: Int
     let model: Session
     let image: CGImage
     let regions: [Region]
+    let alignment: FaceAlignment?
     var body: some View {
         GeometryReader { geo in
             let w = max(1, geo.size.width)
             let h = max(1, geo.size.height)
-            let cols = columnCount(w, h)
-            let rows = CGFloat((regions.count + cols - 1) / cols)
-            let cellW = max(1, (w - CGFloat(cols - 1)) / CGFloat(cols))
-            let cellH = max(min(118, cellW), min((h - rows + 1) / rows, cellW * (regions.count == 1 ? 1.28 : 1)))
+            let layout = FaceGridLayout(width: w, height: h, count: regions.count)
+            let cols = layout.columns
+            let cellW = layout.cell.width
             ScrollView {
                 LazyVGrid(columns: Array(repeating: GridItem(.fixed(cellW), spacing: 1), count: cols), spacing: 1)
                 {
                     ForEach(Array(regions.enumerated()), id: \.offset) { index, r in
-                        region(index, r, size: CGSize(width: cellW, height: cellH))
+                        let matched = alignment.flatMap { pair in
+                            pair.indices.indices.contains(index) ? pair.indices[index].map { pair.candidate[$0] } : nil
+                        }
+                        region(index, matched ?? r, size: layout.cell, estimated: alignment != nil && matched == nil)
                     }
                 }
             }
         }
     }
-    private func columnCount(_ width: CGFloat, _ height: CGFloat) -> Int {
-        let ratio = (width / max(1, height)) * CGFloat(regions.count) / 1.23
-        return min(regions.count, max(1, Int(sqrt(ratio).rounded())), max(1, Int(width / 116)))
-    }
     // Fit a rectangle of the tile's exact aspect around a face, then use
     // this same rectangle to convert the click back to original pixels.
-    @ViewBuilder private func region(_ index: Int, _ region: Region, size: CGSize) -> some View {
+    @ViewBuilder private func region(_ index: Int, _ region: Region, size: CGSize, estimated: Bool) -> some View {
         let bounds = CGSize(width: image.width, height: image.height)
         let r = region.rect
         let ratio = size.width / size.height
-        let width = min(
-            bounds.width, bounds.height * ratio,
-            max(r.width * bounds.width, r.height * bounds.height * ratio) * 1.02)
+        let width = FaceGridLayout.cropWidth(r, bounds: bounds, tile: size, originalWidth: originalWidth,
+                                             displayScale: displayScale)
         let height = width / ratio
         let rect = CGRect(
             x: max(0, min(bounds.width - width, bounds.width * r.midX - width / 2)),
@@ -374,7 +446,14 @@ private struct RegionSheet: View {
         if let crop = image.cropping(to: rect) {
             Image(decorative: crop, scale: 1).resizable().interpolation(.high)
                 .frame(width: size.width, height: size.height)
-                .overlay(alignment: .bottomLeading) { RegionSignal(region: region).padding(4) }
+                .overlay(alignment: .bottomLeading) {
+                    if estimated {
+                        Text("Approximate crop").font(.caption).padding(4).foregroundStyle(.white)
+                            .background(.black.opacity(0.65))
+                    } else {
+                        RegionSignal(region: region).padding(4)
+                    }
+                }
                 .overlay(alignment: .topTrailing) {
                     if model.boxes || model.hoveredRegion == index {
                         Text("\(index+1)").font(.caption.bold()).padding(4).foregroundStyle(.white).background(
@@ -382,7 +461,7 @@ private struct RegionSheet: View {
                     }
                 }
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel("Close-up \(index+1) · \(RegionSignal(region: region).descriptionText)")
+                .accessibilityLabel(estimated ? "Approximate crop" : "Close-up \(index+1) · \(RegionSignal(region: region).descriptionText)")
                 .accessibilityAddTraits(.isButton)
                 .contentShape(Rectangle())
                 .onTapGesture { p in

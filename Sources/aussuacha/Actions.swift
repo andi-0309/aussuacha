@@ -25,6 +25,7 @@ struct ChangeSet {
 
 extension Session {
     func select(_ shot: Shot, extend: Bool = false, range: Bool = false) {
+        endComparison()
         comparisonReturn = nil
         if extend && range {
             marked.formUnion((groups[shot.series] ?? [shot]).map(\.id))
@@ -54,6 +55,7 @@ extension Session {
     }
     func didDisplay(_ s: Shot, ticket: UUID? = nil) {
         guard selected === s else { return }
+        if displayID != s.id { revealMarks() }
         visibleTicket = ticket
         displayID = s.id
         if !s.seen {
@@ -90,7 +92,7 @@ extension Session {
         }
     }
     func compareFavorite() {
-        guard !busy, panel == nil, let current = selected else { return }
+        guard comparison == nil, !busy, panel == nil, let current = selected else { return }
         let back = comparisonReturn
         comparisonReturn = nil
         let group = visible.filter { $0.series == current.series && !$0.unreadable && matches($0) }
@@ -116,7 +118,7 @@ extension Session {
         }
     }
     func skip() {
-        guard !busy, let s = selected else { return }
+        guard comparison == nil, !busy, let s = selected else { return }
         if !s.hasRating {
             s.skipped = true
             notes.skipped.insert(s.id)
@@ -126,7 +128,7 @@ extension Session {
         move(1)
     }
     func rate(_ stars: Int? = nil, reject: Bool = false) {
-        guard !busy, let s = selected, panel == nil else { return }
+        guard comparison == nil, !busy, let s = selected, panel == nil else { return }
         guard displayID == s.id else {
             notify("Loading photo…")
             return
@@ -150,13 +152,13 @@ extension Session {
             title: reject ? "AI pick rejected" : "\(value ?? 0) ★ saved", advance: autoAdvance)
     }
     func color(_ n: Int?) {
-        guard !busy, let s = selected, displayID == s.id else { return }
+        guard comparison == nil, !busy, let s = selected, displayID == s.id else { return }
         var name = n.map { labelNames[$0] } ?? ""
         if let n, let current = s.xmp.label, filterCounts.index(of: current) == n { name = "" }
         write([Choice(s, label: name)], title: name.isEmpty ? "Color removed" : name)
     }
     func prepare(_ list: [Shot], title: String) {
-        guard !busy else { return }
+        guard comparison == nil, !busy else { return }
         bulk = list.compactMap { s in
             guard let p = s.prediction, s.issue == nil, !s.hasRating else { return nil }
             return Choice(s, stars: p.stars, verdict: .confirmed)
@@ -188,7 +190,7 @@ extension Session {
     // Only the main thread touches Shot objects. The worker receives immutable
     // sidecar expectations, source versions and the exact displayed decisions.
     func write(_ choices: [Choice], title: String, advance: Bool = false, undoing: Bool? = nil) {
-        guard !busy, !choices.isEmpty else { return }
+        guard comparison == nil, !busy, !choices.isEmpty else { return }
         let prior = undoing.flatMap { $0 ? history.last : future.last }
         guard undoing == nil || prior != nil else { return }
         if let problemShot = choices.first(where: { $0.shot.issue != nil })?.shot {
@@ -260,6 +262,7 @@ extension Session {
                         self.query.reverse = false
                         self.regroup(force: true)
                     }
+                    if self.query.review != .all { self.quality.refresh(self) }
                     if let start, next == nil, choices.count == 1, choices[0].shot === start,
                         choices[0].decision != nil, !self.matches(start), self.matches(start, ignoringStars: true)
                     {
@@ -270,7 +273,7 @@ extension Session {
                         self.updateList(prefer: start)
                         self.notify((undoing ? "Undo · " : "Redo · ") + title)
                     } else {
-                        self.updateList(prefer: next)
+                        self.updateList(prefer: next, recheck: false)
                         self.notify(advance && next == nil ? "\(title) · End of view" : title)
                     }
                 }

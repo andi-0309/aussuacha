@@ -229,6 +229,9 @@ extension PictureCache {
                 }
                 let frame = DisplayFrame(input, mode: mode, fullSize: size == 0, url: source.url)
                 save(frame)
+                if size == 0, !mode.warnings, op?.isCancelled == false {
+                    self.save(ReviewReading(frame), source.id + ".quality1")
+                }
                 return frame
             }
             guard op?.isCancelled == false else { return }
@@ -340,7 +343,7 @@ struct CompactExposure: View {
     private var amber: Color {
         .theme(NSColor(srgbRed: 0.61, green: 0.31, blue: 0, alpha: 1), .systemYellow)
     }
-    private var normal: Color { .primary }
+    private var normal: Color { .fog }
     private var noiseText: String {
         guard let noise = notice.noise else { return pending ? "…" : "–" }
         return "σ " + notice.sigma(max(noise.luma, noise.chroma))
@@ -375,7 +378,7 @@ struct CompactExposure: View {
                     Text(exposureText(short: short))
                 }
             }
-            .foregroundStyle(notice.exposure.strongCorrection ? amber : notice.mode.automatic ? .appBlue : normal)
+            .foregroundStyle(notice.exposure.strongCorrection ? amber : normal)
             .help(notice.exposureHelp)
             .accessibilityLabel(notice.exposureHelp)
             HStack(spacing: 4) {
@@ -395,7 +398,7 @@ struct CompactExposure: View {
                     Text(notice.percent(notice.clipped))
                 }
             }
-            .foregroundStyle(notice.showHighlights ? amber : normal)
+            .foregroundStyle(notice.clipped >= (notice.raw ? 0.003 : 0.0001) ? amber : notice.mode.warnings ? .appBlue : normal)
             .help(notice.lightHelp)
             .accessibilityLabel(notice.clippingText)
         }

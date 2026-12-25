@@ -149,7 +149,7 @@ struct FaceOverlay: View {
                                 .background(.black.opacity(0.75))
                         }.position(x: p.box.midX, y: p.box.midY)
                 }
-                if model.faceMarks && p.box.intersects(visible) {
+                if model.showsFaceMarks && p.box.intersects(visible) {
                     AssessmentMark(region: list[i]).scaleEffect(
                         active == i ? 1.28 : (p.box.width < 23 ? 0.77 : 1)
                     )
@@ -157,7 +157,7 @@ struct FaceOverlay: View {
                     .zIndex(active == i ? 2 : 1)
                 }
             }
-            if model.faceMarks, let i = active, list.indices.contains(i),
+            if model.showsFaceMarks, let i = active, list.indices.contains(i),
                 placements[i].box.intersects(visible)
             {
                 AssessmentLabel(region: list[i])

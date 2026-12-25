@@ -11,7 +11,7 @@ struct DetailGeometry {
     let visible: CGRect
     let map: CGRect
 
-    init(area: CGSize, pixels: CGSize, scale: CGFloat, zoom: CGFloat, center: CGPoint) {
+    init(area: CGSize, pixels: CGSize, scale: CGFloat, zoom: CGFloat, center: CGPoint, showsNavigator: Bool = true) {
         self.area = area
         self.scale = scale
         let image = CGSize(width: pixels.width * zoom / scale, height: pixels.height * zoom / scale)
@@ -36,7 +36,7 @@ struct DetailGeometry {
         let fit = min(w / pixels.width, h / pixels.height)
         let mw = aligned(pixels.width * fit)
         let mh = aligned(pixels.height * fit)
-        if mw < 18 || mh < 18 || (image.width <= area.width && image.height <= area.height) {
+        if !showsNavigator || mw < 18 || mh < 18 || (image.width <= area.width && image.height <= area.height) {
             map = .zero
         } else {
             map = CGRect(x: aligned(area.width - margin - mw), y: margin, width: mw, height: mh)
@@ -74,6 +74,8 @@ struct DetailViewport: NSViewRepresentable {
     let onPan: (CGPoint) -> Void
     let onZoom: (CGFloat) -> Void
     let onExit: () -> Void
+    var showsNavigator = true
+    var readOnly = false
 
     func makeNSView(context: Context) -> Canvas { Canvas(self) }
 
@@ -136,6 +138,10 @@ struct DetailViewport: NSViewRepresentable {
         required init?(coder: NSCoder) { nil }
 
         func update(_ input: DetailViewport) {
+            if input.readOnly != value.readOnly || input.showsNavigator != value.showsNavigator {
+                gesture = nil
+                geometry = nil
+            }
             if input.image !== value.image {
                 gesture = nil
                 // Prevent a crossfade from the previous photo during review.
@@ -171,7 +177,7 @@ struct DetailViewport: NSViewRepresentable {
                 area: bounds.size,
                 pixels: CGSize(width: value.image.width, height: value.image.height),
                 scale: window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 1,
-                zoom: max(0.001, zoom), center: position)
+                zoom: max(0.001, zoom), center: position, showsNavigator: value.showsNavigator)
         }
 
         private func flipped(_ rect: CGRect, in height: CGFloat) -> CGRect {
@@ -216,6 +222,7 @@ struct DetailViewport: NSViewRepresentable {
         }
 
         override func resetCursorRects() {
+            guard !value.readOnly else { return }
             addCursorRect(bounds, cursor: .openHand)
             if let g = geometry, !g.map.isEmpty {
                 addCursorRect(flipped(g.map, in: bounds.height), cursor: .crosshair)
@@ -234,6 +241,7 @@ struct DetailViewport: NSViewRepresentable {
         }
 
         override func mouseDown(with event: NSEvent) {
+            guard !value.readOnly else { return }
             guard let g = geometry else { return }
             let p = location(event)
             gesture = (p, g, g.map.contains(p), false)
@@ -276,12 +284,14 @@ struct DetailViewport: NSViewRepresentable {
         }
 
         override func scrollWheel(with event: NSEvent) {
+            guard !value.readOnly else { return }
             guard let g = geometry, event.scrollingDeltaX != 0 || event.scrollingDeltaY != 0 else { return }
             let multiplier: CGFloat = event.hasPreciseScrollingDeltas ? 1 : 24
             move(to: g.panning(dx: event.scrollingDeltaX * multiplier, dy: event.scrollingDeltaY * multiplier))
         }
 
         override func magnify(with event: NSEvent) {
+            guard !value.readOnly else { return }
             guard let g = geometry, event.magnification != 0 else { return }
             let next = min(8, max(0.25, zoom * (1 + event.magnification)))
             guard next != zoom, zoom > 0 else { return }

@@ -20,9 +20,10 @@ struct Query: Equatable {
     var camera = ""
     var stars = Set<Int>()
     var colors = Set<ColorFilter>()
+    var review: ReviewScope = .all
     var sort = Ordering.date
     var reverse = false
-    var active: Bool { !camera.isEmpty || !stars.isEmpty || !colors.isEmpty }
+    var active: Bool { review != .all || !camera.isEmpty || !stars.isEmpty || !colors.isEmpty }
 
     mutating func toggleStar(_ rating: Int) { stars.formSymmetricDifference([rating]) }
     mutating func toggleColor(_ color: ColorFilter) { colors.formSymmetricDifference([color]) }
@@ -75,6 +76,29 @@ final class Scan {
     // Only the jump to the favorite needs a return address. From the other
     // photo B always resolves the current favorite afresh.
     @ObservationIgnored var comparisonReturn: Shot?
+    var comparison: ComparisonPreview?
+    @ObservationIgnored var comparisonKey: UInt16?
+    var quality = QualityReview()
+    var collapseSeries: Bool {
+        didSet { prefs.set(collapseSeries, forKey: "collapseSeries") }
+    }
+    @ObservationIgnored var beforeCheck: (query: Query, photo: String?)?
+    var photoOnly = false {
+        didSet {
+            endComparison()
+            revealMarks()
+        }
+    }
+    var fadeMarks: Bool {
+        didSet {
+            prefs.set(fadeMarks, forKey: "fadeFaceMarks")
+            revealMarks()
+        }
+    }
+    var marksHidden = false
+    var showsFaceMarks: Bool { faceMarks && !marksHidden && !photoOnly }
+    @ObservationIgnored var fadeTask: DispatchWorkItem?
+    @ObservationIgnored var previousReviewKey: TimeInterval?
     var marked = Set<String>()
     // A changed star rating can leave the active filter. Keep only the
     // current shot in place until the next navigation or filter change.
@@ -82,6 +106,7 @@ final class Scan {
     var query = Query() {
         didSet {
             if query != oldValue {
+                endComparison()
                 comparisonReturn = nil
                 retainedRating = nil
             }
@@ -95,7 +120,7 @@ final class Scan {
     var suggestedCount = 0
     var inspector = true
     var boxes = false
-    var faceMarks = true
+    var faceMarks = true { didSet { revealMarks() } }
     var personalized: Bool {
         didSet {
             guard oldValue != personalized else { return }
@@ -110,11 +135,20 @@ final class Scan {
     var automaticExposure: Bool {
         didSet {
             prefs.set(automaticExposure, forKey: "automaticExposure")
-            if automaticExposure != oldValue { preload.update(self) }
+            if automaticExposure != oldValue {
+                endComparison()
+                preload.update(self)
+                if query.review.needsMeasurements { updateList() }
+            }
         }
     }
     var showClipping = false {
-        didSet { if showClipping != oldValue { preload.update(self) } }
+        didSet {
+            if showClipping != oldValue {
+                endComparison()
+                preload.update(self)
+            }
+        }
     }
     // A held key temporarily reveals the original on the main photo and in
     // the detail views. Never persist this or change the user's A/J choices.
@@ -151,7 +185,7 @@ final class Scan {
     var needsReload = false
     @ObservationIgnored var writeVersion = 0
     @ObservationIgnored var polling: DispatchWorkItem?
-    var panel: Panel?
+    var panel: Panel? { didSet { if panel != nil { endComparison() } } }
     var error = ""
     var retry: (() -> Void)?
     var message = ""
@@ -194,6 +228,8 @@ final class Scan {
         self.paths = paths
         self.prefs = prefs
         autoAdvance = prefs.bool(forKey: "autoAdvance")
+        collapseSeries = prefs.bool(forKey: "collapseSeries")
+        fadeMarks = prefs.object(forKey: "fadeFaceMarks") as? Bool ?? true
         personalized = prefs.object(forKey: "personalized") as? Bool ?? true
         automaticExposure = prefs.object(forKey: "automaticExposure") as? Bool ?? true
         try? paths.ensure()
@@ -259,6 +295,11 @@ final class Scan {
         finishLearning()
         persist(now: true)
         notesReady = false
+        endComparison()
+        beforeCheck = nil
+        quality.stop()
+        photoOnly = false
+        endKeyboardReview()
         polling?.cancel()
         polling = nil
         needsReload = false
@@ -557,10 +598,14 @@ final class Scan {
         persist()
         regroup(force: true)
     }
-    func matches(_ s: Shot, ignoringStars: Bool = false) -> Bool {
+    func matchesFilters(_ s: Shot, ignoringStars: Bool = false) -> Bool {
         if !query.camera.isEmpty && s.camera != query.camera { return false }
         if !query.colors.isEmpty && !query.colors.contains(filterCounts.color(for: s.xmp.label)) { return false }
         return ignoringStars || query.stars.isEmpty || query.stars.contains(s.xmp.rating ?? 0)
+    }
+    func matches(_ s: Shot, ignoringStars: Bool = false) -> Bool {
+        matchesFilters(s, ignoringStars: ignoringStars) &&
+            (ignoringStars || query.review == .all || quality.includes(s, scope: query.review))
     }
     func setVisibleList(_ list: [Shot]) {
         if !list.elementsEqual(visible, by: { $0 === $1 }) { visible = list }
@@ -569,7 +614,7 @@ final class Scan {
         if groupKeys != order { groupKeys = order }
     }
 
-    func updateList(prefer: Shot? = nil) {
+    func updateList(prefer: Shot? = nil, recheck: Bool = true) {
         let suggested = shots.reduce(0) { $0 + ($1.prediction?.keep == true ? 1 : 0) }
         if suggestedCount != suggested { suggestedCount = suggested }
         let keep = shots.reduce(0) { $0 + (($1.xmp.rating ?? 0) > 0 ? 1 : 0) }
@@ -577,6 +622,7 @@ final class Scan {
         let tally = FilterCounts(shots, labelNames: labelNames)
         if filterCounts != tally { filterCounts = tally }
         let filter = query
+        if recheck { quality.refresh(self) }
         if let held = retainedRating,
             held !== (prefer ?? selected) || matches(held) || !matches(held, ignoringStars: true)
         {
@@ -603,12 +649,15 @@ final class Scan {
             list.insert(held, at: min(previous, list.count))
         }
         setVisibleList(list)
+        if let comparison, comparisonAlternative(for: selected) !== comparison.shot { endComparison() }
         let target = prefer ?? selected
         if let s = target, list.contains(where: { $0 === s }) {
             if s !== selected { select(s) } else { preload.update(self) }
         } else if let s = list.first {
             select(s)
         } else {
+            endComparison()
+            photoOnly = false
             retainedRating = nil
             selected = nil
             preload.update(self)
