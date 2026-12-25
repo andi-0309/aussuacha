@@ -10,6 +10,7 @@ struct Filmstrip: View {
     let width: CGFloat
 
     @State private var position: String?
+    @State private var folded = Set<String>()
 
     private struct ScrollTarget: Equatable {
         let selection: String?
@@ -17,17 +18,25 @@ struct Filmstrip: View {
         let scanning: Bool
         let width: CGFloat
         let query: Query
+        let collapsed: Bool
+        let pinned: Bool
+        let series: String?
     }
 
     var body: some View {
         // A later camera batch can move the selected shot in capture-time
         // order without changing its ID. Re-anchor after the final batch too.
+        let pinned = model.selected.flatMap { folded.contains($0.series) ? $0 : nil }
         let target = ScrollTarget(
             selection: model.selected?.id, index: model.index, scanning: model.scanning,
-            width: width, query: model.query)
+            width: width, query: model.query, collapsed: model.collapseSeries,
+            pinned: pinned != nil, series: model.selected?.series)
         ScrollViewReader { reader in
             ScrollView(.vertical) {
-                FilmRows(model: model)
+                FilmRows(
+                    model: model, activeSeries: target.collapsed ? target.series : nil,
+                    pinned: pinned, folded: $folded
+                )
                     .environment(\.filmstripWidth, width)
             }
             .scrollIndicators(.never)
@@ -43,6 +52,10 @@ struct Filmstrip: View {
                 }
             }
             .scrollPosition(id: $position, anchor: .center)
+            .onChange(of: model.collapseSeries) { folded.removeAll() }
+            .onChange(of: target.selection) {
+                if let key = model.selected?.series, folded.contains(key) { folded.remove(key) }
+            }
             .onChange(of: target, initial: true) { _, value in
                 position = value.selection
             }
@@ -80,49 +93,22 @@ private extension EnvironmentValues {
     }
 }
 
-// Cameras may alternate between two motifs. Keep the same series number when
-// a motif reappears, but interrupt its bar at every intervening photograph.
-private struct FilmRow: Identifiable {
-    let shot: Shot
-    let series: Int
-    let position: Int
-    let count: Int
-    let starts: Bool
-    let ends: Bool
-    var id: String { shot.id }
-}
-
 private struct FilmRows: View {
     let model: Session
-    private let seriesInset: CGFloat = 8
-
-    // Only the visible sequence and its group assignments affect numbering.
-    // Selection, ratings and analysis signals are observed by individual cells.
-    private var rows: [FilmRow] {
-        let shots = model.visible
-        let keys = shots.map(\.series)
-        var totals = [String: Int]()
-        for key in keys { totals[key, default: 0] += 1 }
-        var numbers = [String: Int]()
-        var positions = [String: Int]()
-        return shots.indices.map { index in
-            let key = keys[index]
-            let series = numbers[key] ?? numbers.count + 1
-            numbers[key] = series
-            positions[key, default: 0] += 1
-            return FilmRow(
-                shot: shots[index], series: series, position: positions[key] ?? 1, count: totals[key] ?? 1,
-                starts: index == 0 || keys[index - 1] != key,
-                ends: index == shots.count - 1 || keys[index + 1] != key)
-        }
-    }
+    // Changing the active photo inside the same series only updates cells.
+    let activeSeries: String?
+    let pinned: Shot?
+    @Binding var folded: Set<String>
 
     var body: some View {
+        let rows = FilmRow.rows(
+            model.visible, collapse: model.collapseSeries, activeSeries: activeSeries,
+            pinned: pinned, folded: folded)
         LazyVStack(spacing: 0) {
             ForEach(rows) { row in
-                FilmCell(model: model, row: row)
-                    .padding(.top, row.starts ? seriesInset : 0)
-                    .padding(.bottom, row.ends ? seriesInset : 0)
+                FilmEntry(model: model, row: row, folded: $folded)
+                    .padding(.top, row.starts ? 6 : 0)
+                    .padding(.bottom, row.ends ? 6 : 0)
                     .id(row.id)
             }
         }
@@ -130,28 +116,51 @@ private struct FilmRows: View {
     }
 }
 
+// Evaluate predictions for the lazy rows. Changing a cover never changes the
+// row's ID or moves a stack while the user is scrolling.
+private struct FilmEntry: View {
+    let model: Session
+    let row: FilmRow
+    @Binding var folded: Set<String>
+
+    var body: some View {
+        let candidates = row.folded || row.members.count > 3
+            ? Session.comparisonCandidates(in: row.members) : []
+        let shot = row.folded ? row.cover(selected: model.selected, candidates: candidates) : row.shot
+        FilmCell(model: model, row: row, shot: shot, candidate: row.highlights(candidates), folded: $folded)
+    }
+}
+
 private struct FilmCell: View {
     @Environment(\.filmstripWidth) private var width
     let model: Session
     let row: FilmRow
-    private let photoInset: CGFloat = 3.5
-    private let footerHeight: CGFloat = 31
-    private var photoWidth: CGFloat { width - 19 }
-    private var previewSize: Int { width > 225 ? 840 : 420 }
+    let shot: Shot
+    let candidate: Bool
+    @Binding var folded: Set<String>
+    @State private var hovering = false
+    private let photoInset: CGFloat = 2.5
+    private let footerHeight: CGFloat = 26
+    private var photoWidth: CGFloat { width - 14 }
+    private var previewSize: Int { max(photoWidth, photoHeight) > 210 ? 840 : 420 }
     // The EXIF dimensions already include rotation. Reserve space before
     // decoding so neither the selection nor a neighboring photo jumps.
     private var photoHeight: CGFloat {
         let info = shot.info
         let ratio = info.width > 0 && info.height > 0 ? CGFloat(info.height) / CGFloat(info.width) : 2 / 3
-        return (photoWidth * min(1, max(0.5, ratio))).rounded()
+        // Give vertical photos more room, without cropping their edges.
+        return min(420, photoWidth * min(1.3, max(0.5, ratio))).rounded()
     }
-    private var shot: Shot { row.shot }
     private var selected: Bool { model.selected === shot }
     private var marked: Bool { model.marked.contains(shot.id) }
     private var caption: String {
         let stars = shot.xmp.rating ?? 0
-        var parts = [shot.name, "Series \(row.series) · \(row.position)/\(row.count)"]
-        if (1...3).contains(stars) { parts.append(stars == 1 ? "1 star" : "\(stars) stars") }
+        let series = row.folded
+            ? "Collapsed series of \(row.members.count) photos"
+            : "Series \(row.number) · \(row.position)/\(row.members.count)"
+        var parts = [shot.name, series]
+        if candidate { parts.append("Comparison candidate") }
+        if (1...5).contains(stars) { parts.append(stars == 1 ? "1 star" : "\(stars) stars") }
         parts.append(shot.role)
         if let label = shot.xmp.label, !label.isEmpty { parts.append(label) }
         if marked { parts.append("Marked") }
@@ -160,7 +169,7 @@ private struct FilmCell: View {
     }
 
     var body: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: 0) {
             seriesBar
             VStack(spacing: 0) {
                 PhotoLoad(model: model, shot: shot, size: previewSize, active: false) { image in
@@ -171,30 +180,46 @@ private struct FilmCell: View {
                 .background(Color.canvas)
                 .clipped()
                 .overlay(alignment: .topTrailing) { indicators }
-                HStack(spacing: 4) {
+                HStack(spacing: 3) {
                     SignalPair(shot: shot)
+                        .scaleEffect(0.88, anchor: .leading)
+                        .padding(.trailing, -3)
+                    if candidate {
+                        Image(systemName: "square.on.square")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.82))
+                            .help("Strong comparison candidate · Hold C to compare")
+                    }
                     rating.frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                .padding(.horizontal, 6)
+                .padding(.horizontal, 5)
                 .frame(width: photoWidth, height: footerHeight, alignment: .leading)
-                .background(selected ? Color(red: 0.04, green: 0.20, blue: 0.37) : Color(white: 0.10))
+                .background(selected ? Color(red: 0.06, green: 0.18, blue: 0.31) : Color(white: 0.12))
             }
             .overlay {
                 if selected {
                     RoundedRectangle(cornerRadius: 2.5, style: .continuous)
-                        .stroke(Color.appBlue, lineWidth: 2.5).padding(-1.25)
+                        .stroke(Color.appBlue, lineWidth: 1.5).padding(-0.75)
                 }
             }
         }
         .frame(width: width, height: photoHeight + footerHeight + 2 * photoInset, alignment: .leading)
         .contentShape(Rectangle())
-        .onTapGesture {
-            guard !model.busy else { return }
-            NSApp.keyWindow?.makeFirstResponder(nil)
-            let flags = NSEvent.modifierFlags
-            model.select(shot, extend: flags.contains(.command), range: flags.contains(.shift))
+        .onTapGesture { selectPhoto() }
+        .onHover { hovering = $0 }
+        .overlay(alignment: .topLeading) {
+            if row.folded || (hovering && row.members.count > 1 && (row.position == 1 || selected)) {
+                stackControl.padding(.leading, 14).padding(.top, 8)
+            }
         }
         .contextMenu {
+            if row.members.count > 1 {
+                Button(row.folded ? "Expand this series" : "Collapse this series", action: toggleSeries)
+            }
+            Button(model.collapseSeries ? "Expand all series" : "Collapse other series") {
+                model.collapseSeries.toggle()
+            }
+            Divider()
             Button(marked ? "Unmark" : "Mark") { model.toggleMark(shot) }
             Button("Remove from series") { model.assignGroup([shot], together: false) }
                 .disabled((model.groups[shot.series]?.count ?? 1) == 1 || model.busy)
@@ -206,6 +231,34 @@ private struct FilmCell: View {
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 
+    private func selectPhoto() {
+        guard !model.busy else { return }
+        NSApp.keyWindow?.makeFirstResponder(nil)
+        if row.folded { folded.remove(shot.series) }
+        let flags = NSEvent.modifierFlags
+        model.select(shot, extend: flags.contains(.command), range: flags.contains(.shift))
+    }
+
+    private func toggleSeries() {
+        if row.folded { selectPhoto() } else { folded.insert(shot.series) }
+    }
+
+    private var stackControl: some View {
+        Button(action: toggleSeries) {
+            HStack(spacing: 4) {
+                Image(systemName: row.folded ? "square.stack" : "chevron.up")
+                Text(String(row.members.count)).monospacedDigit()
+            }
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 7).frame(height: 22)
+            .background(.black.opacity(0.77), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(row.folded ? "Expand this series" : "Collapse this series")
+        .accessibilityLabel("\(row.folded ? "Expand" : "Collapse") series of \(row.members.count) photos")
+    }
+
     private var seriesBar: some View {
         let top = row.starts ? photoInset : 0
         let bottom = row.ends ? photoInset : 0
@@ -214,11 +267,11 @@ private struct FilmCell: View {
             bottomTrailingRadius: bottom, topTrailingRadius: top
         )
         .fill(model.selected?.series == shot.series ? Color.appBlue : Color.primary.opacity(0.30))
-        .frame(width: 3)
+        .frame(width: 2)
         .padding(.top, top)
         .padding(.bottom, bottom)
-        .opacity(row.count > 1 ? 1 : 0)
-        .frame(width: 8)
+        .opacity(row.members.count > 1 && !row.folded ? 1 : 0)
+        .frame(width: 9)
     }
 
     @ViewBuilder private var indicators: some View {
@@ -251,7 +304,7 @@ private struct FilmCell: View {
                     HStack(spacing: 1) {
                         ForEach(0..<min(stars, 5), id: \.self) { _ in
                             Image(systemName: "star.fill").resizable().scaledToFit()
-                                .frame(minWidth: 0, maxWidth: 19, maxHeight: 19)
+                                .frame(minWidth: 0, maxWidth: 20, maxHeight: 20)
                         }
                     }
                     .foregroundStyle(Color(red: 1, green: 0.82, blue: 0.22))
