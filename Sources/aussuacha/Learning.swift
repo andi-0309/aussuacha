@@ -198,11 +198,14 @@ private struct Rejections: Codable {
 
 /// Learn differences inside an actual burst. The same photograph can be
 /// comparatively sharp in one group and comparatively soft in another.
-/// Capture order is recorded before any UI filters or sorting are applied.
+/// Only image measurements enter the fit, independent of capture or UI order.
 private struct BurstStyle: Codable {
     let weights: [Double]
     let influence: Double
     let multiple: [Double]
+    // Frozen pre-review snapshots use the original basis. Never interpret
+    // old, retired capture-order coefficients as visual interactions.
+    var contextual: Bool? = nil
 
     static func bin(_ count: Int) -> Int {
         switch count {
@@ -213,7 +216,7 @@ private struct BurstStyle: Codable {
         }
     }
 
-    static func contrasts(_ samples: [Sample]) -> [[Double]]? {
+    static func contrasts(_ samples: [Sample], contextual: Bool) -> [[Double]]? {
         let n = samples.count
         guard n > 1, samples.allSatisfy({ $0.features.count >= 10 }) else { return nil }
         let score = samples.reduce(0.0) { $0 + $1.score } / Double(n)
@@ -233,8 +236,27 @@ private struct BurstStyle: Codable {
             // when two nearly identical eye readings straddle a threshold.
             x[11] = min(1, max(0, (0.35 - s.features[1]) / 0.30))
             x[12] = min(1, max(0, (s.features[1] - 0.65) / 0.30))
-            // Indices 13...18 stay zero, including when reading older
-            // model snapshots. They used to encode the capture order.
+            if contextual {
+                // Learn combinations rather than assuming that a blink, smile,
+                // softer subject or unusual framing has the same value in
+                // every setting. Missing eye or smile evidence is neutral.
+                let f = s.features
+                let gaze = f[8] * (f[1] - 0.5)
+                let expression = f[8] * (f[2] - 0.5)
+                let softness = 1 - f[0]
+                let framing = f[4] - 0.5
+                let scale = f[9] - 0.3
+                // Rescale products to the approximate range of individual
+                // features so the shared ridge penalty still works for them.
+                x[13] = gaze * expression * 3
+                x[14] = gaze * scale * 3
+                x[15] = softness * f[8]
+                x[16] = softness * (f[7] - 0.5) * 2
+                x[17] = framing * scale * 3
+                x[18] = framing * (f[5] - 0.5) * 2
+                x[26] = expression * scale * 3
+                x[27] = softness * expression * 2
+            }
             // Learn whether the photographer likes a particular expression,
             // framing or detail that stands out from this set of photographs.
             x[19] = abs(s.features[1] - visual[1])
@@ -256,9 +278,15 @@ private struct BurstStyle: Codable {
     }
 
     func ranking(_ samples: [Sample], original: [Double]) -> [Double]? {
-        guard influence > 0, let contrasts = Self.contrasts(samples) else { return nil }
+        let useContext = contextual == true
+        guard influence > 0, let contrasts = Self.contrasts(samples, contextual: useContext) else { return nil }
         return samples.indices.map { i in
-            let preference = 0.09 * tanh(dot(weights, contrasts[i]) / 0.09)
+            // The regression predicts a difference from the series mean.
+            // Correct only the residual, so the existing technical difference
+            // is not counted twice. Limit the shift to ±0.09, before the
+            // independent face-focus limit is applied.
+            let technical = useContext ? contrasts[i][0] : 0
+            let preference = 0.09 * tanh((dot(weights, contrasts[i]) - technical) / 0.09)
             let personal = samples[i].score + preference
             return original[i] + influence * (personal - original[i])
         }
@@ -278,7 +306,7 @@ private struct BurstTraining {
             })
         else { return }
         let kept = rows.filter { $0.stars > 0 }
-        guard !kept.isEmpty, let x = BurstStyle.contrasts(rows.map(\.sample)) else { return }
+        guard !kept.isEmpty, let x = BurstStyle.contrasts(rows.map(\.sample), contextual: true) else { return }
         let direct = rows.contains { $0.verdict == .manual }
         let bin = BurstStyle.bin(rows.count)
         if direct {
@@ -307,7 +335,7 @@ private struct BurstTraining {
         let rates = picked.indices.map { (multiple[$0] + 3) / (picked[$0] + 15) }
         return BurstStyle(
             weights: manual.fit(confirmed: confirmed, prior: 5),
-            influence: min(1, Double(examples - 40) / 160), multiple: rates)
+            influence: min(1, Double(examples - 40) / 160), multiple: rates, contextual: true)
     }
 }
 

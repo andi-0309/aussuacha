@@ -373,6 +373,45 @@ func runLearningTests(_ directory: URL) throws {
         cleaned[probe[0].id]?.best == true && cleaned.values.filter(\.keep).count == 2
             && !again.summary.contains("645"), "Removed series still affected results.")
 
+    // Each measured value wins equally often across all bursts. Only the
+    // interaction with expression, separation or scale predicts the winner.
+    func checkContext(_ name: String, varying feature: Int, context: Int) throws {
+        let contexts = Learner(directory: directory.appendingPathComponent(name + "-" + UUID().uuidString))
+        func contextPair(_ index: Int, high: Bool) -> [Sample] {
+            let key = "Pair-\(index)"
+            return [0.35, 0.85].enumerated().map { side, value in
+                var f = [Double](repeating: 0.5, count: 26)
+                f[8] = 1
+                f[feature] = value
+                f[context] = high ? 0.9 : 0.1
+                return Sample(
+                    id: "\(key)-\(side)", folder: index < 200 ? "Training" : "Unseen",
+                    series: key, features: f, score: side == 0 ? 0.70 : 0.73, bestFaceFocus: 0.8)
+            }
+        }
+        var marks = [String: Int]()
+        let pairs = (0..<200).map { index -> [Sample] in
+            let pair = contextPair(index, high: index.isMultiple(of: 2))
+            for i in pair.indices { marks[pair[i].id] = i == index % 2 ? 1 : 0 }
+            return pair
+        }
+        _ = try contexts.importHistorical(pairs, ratings: marks)
+        let high = contextPair(200, high: true), low = contextPair(201, high: false)
+        try check(
+            contexts.predict(Array(high.reversed()))[high[0].id]?.best == true
+                && contexts.predict(low)[low[1].id]?.best == true
+                && contexts.predict(high, personalized: false)[high[1].id]?.best == true,
+            "Missing context preference for " + name)
+        var defocused = high
+        defocused[0].bestFaceFocus = 0.20
+        try check(
+            contexts.predict(defocused)[defocused[0].id]?.keep == false,
+            "Personal preference defeated the minimum face detail requirement.")
+    }
+    try checkContext("Eye openness and expression", varying: 1, context: 2)
+    try checkContext("Softness and separation", varying: 0, context: 7)
+    try checkContext("Framing and scale", varying: 4, context: 9)
+
     // Typical singleton decisions should not be drowned out by unrelated
     // series preferences. Repeated returns are weaker than manual ratings.
     let oneOff = Learner(directory: directory.appendingPathComponent("Single-" + UUID().uuidString))
