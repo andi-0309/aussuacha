@@ -7,7 +7,7 @@
 1. Press **⌘O** to open a photo folder. The app scans subfolders and displays suggestions as analysis progresses.
 2. Check the bar below the photo. **Image quality** is on the far left. **Color labels, your star rating, and the AI suggestion** are in the center. **Camera settings** are on the right.
 3. Press **Return** to accept the suggestion or **0–5** to set your own rating. Use **↑** and **↓** to browse without rating.
-4. Click **1 ★** in the top toolbar to see only photos with exactly one star. Click again to clear the filter.
+4. Click **1 ★** and then **2 ★** in the top toolbar to see photos with either rating. Click a selected value again to remove just that filter.
 
 The app saves ratings and color labels to sidecar files as you go. Once the last save finishes, you can quit without a separate review or export step.
 
@@ -71,7 +71,9 @@ Two and three stars help you plan edits and delivery. You still choose how to pr
 
 **New photos.** Click **Rescan** or press **⌘R**. If photos are missing, check the filters and read permissions for subfolders. Star and color counts cover the entire scanned folder. The zero-star filter includes unrated photos. An external reject rating of −1 is separate.
 
-**Filters and sorting.** Filter by stars, color, and camera in the top toolbar. Sort by capture time, file name, camera, rating, color, AI pick, or series favorite. The curved arrow beside the sort controls resets the filters and sort order.
+**Filters.** Click any combination of star ratings and color labels in the top toolbar. No modifier key is needed. With **1 ★** and **2 ★** selected, adding **Red** and **Blue** shows red or blue photos with either one or two stars. Choose a camera to narrow the results further. You can include unlabelled photos and custom XMP labels too. Clearing the last value in a group removes that restriction. Filtering leaves saved ratings and labels unchanged.
+
+**Sorting.** Sort by capture time, file name, camera, rating, color, AI pick, or series favorite. The curved arrow beside the sort controls resets the filters and sort order.
 
 **Filmstrip.** A blue outline marks the active photo. A line connects photos in a series, and extra space separates groups. Drag the filmstrip’s right edge to resize thumbnails. Double-click to restore the default width. Right-click a photo to remove it from a series. Use the **…** menu to group marked photos, ungroup a series, or restore automatic groups.
 

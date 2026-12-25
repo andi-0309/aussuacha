@@ -30,6 +30,7 @@
 | **Faces** | The number on each face scores eye openness and expression. The arc shows sharpness. With no faces in view, you can pan a 100% crop. |
 | **Exposure** | Auto exposure meters faces or the main subject. A warning appears at ±2.0 EV. Hold <kbd>V</kbd> for the unadjusted preview. Press <kbd>J</kbd> to check highlights. Noise is measured after correction at full resolution. |
 | **Filmstrip** | Gold stars show your saved rating. A green check suggests one star. Numbers from 0 to 9 rank alternatives, with 9 closest to a pick. |
+| **Filters** | Click **1 ★** and **2 ★** to see either rating. Select multiple colors the same way, then narrow the results by camera. Click any active filter to remove it. |
 | **Personal Selection** | The app learns locally from your choices after a review. It uses no fixed quota and gives no preference to the first shot in a group. |
 
 **Your original photos stay intact.** aussuacha saves ratings, color labels, and capture time corrections to XMP sidecars. Return can replace an existing rating. Try the [Lightroom Classic and Bridge workflow](docs/Guide.md#xmp-and-adobe) on copies first, especially for JPEG and DNG.
@@ -76,6 +77,8 @@ open .build/aussuacha.app
 Run `./Tools/dmg.sh` to package the app and guide and generate the checksum. The [macOS workflow](.github/workflows/macos.yml) checks changes and publishes tagged releases after testing.
 
 ## Testing and limitations
+
+The 1.8.1 workflow tests combine one- and two-star ratings with red and blue labels and a camera filter. They cover deselection, empty results, reset, undo, and keyboard navigation in both rating sort directions. Separate tests check custom labels, equivalent Adobe label names, and photos without a label. Counts always refer to the full folder.
 
 The self-tests use temporary files to check XMP conflicts, undo, local learning, subfolder scans, preloading, exposure, noise, and the link between measurements and the photo on screen. For 1.8.0 we checked backlit portraits, the ±2.0 EV boundary, cache changes after subject detection, and the noise estimate against corrected pixels. The rating bar was checked in light and dark modes at window widths starting at 1,000 points. A local integration test installed a signed update on quit in an isolated app bundle. The publisher verification tool rejected modified feeds and packages.
 
