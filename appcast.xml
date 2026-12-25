@@ -5,14 +5,14 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>aussuacha</title>
         <sparkle:bundleIdentifier>de.lichtwahl.local</sparkle:bundleIdentifier>
         <item>
-            <title>aussuacha 1.9.0</title>
-            <sparkle:version>18</sparkle:version>
-            <sparkle:shortVersionString>1.9.0</sparkle:shortVersionString>
+            <title>aussuacha 1.9.1</title>
+            <sparkle:version>19</sparkle:version>
+            <sparkle:shortVersionString>1.9.1</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <enclosure url="https://github.com/andi-0309/aussuacha/releases/download/v1.9.0/aussuacha.dmg" length="3556729" type="application/octet-stream" sparkle:edSignature="Nahq99GRqSrLi5k5C+VCeF4CSmmg13A6VL4wBDa6UEAi2GE/rNcmsog0pQ7jgoRfHDsJGQxzzdxfKTOk6W+5AQ=="></enclosure>
+            <enclosure url="https://github.com/andi-0309/aussuacha/releases/download/v1.9.1/aussuacha.dmg" length="3591069" type="application/octet-stream" sparkle:edSignature="/E9+D1hzYcgYiST55Kqu1sDU7eRspxNv8Q8mZuoDuIBNo/THlmGAnqjffp06Ua/TiYxP4JJ8VYwHal0vJay7Bg=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: pw8DfWi/GrMr8HVxshp+DroloHbdz2PeMk0DybsdL6tgeQdP+mTHujEnO89JFcgUPQwqQIgF8O4of8GFzF10Aw==
+edSignature: XqydHdn+RvT6jKH6j7OAgA0tQ2D2sW9cZ896mPjiSLCYGzikwJMR2FICyeH9CsojqnQtqNO+sSQt6RNdWetjDA==
 length: 1084
 -->
