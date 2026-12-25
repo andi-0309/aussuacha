@@ -115,8 +115,7 @@ func runReviewPassTests(_ directory: URL) throws {
 
     let mode = DisplayMode(automatic: true, warnings: false).metering(pick)
     func reading(_ ev: Double, _ noise: Double, _ remaining: Double?, raw: Bool = true) -> ReviewReading {
-        let exposure = PreviewExposure(ev: ev, clippedFraction: 0.004, addedFraction: 0.001,
-                                       remainingFraction: remaining)
+        let exposure = PreviewExposure(ev: ev, clippedFraction: raw ? 0.4 : 0.005, recoveryRisk: remaining)
         return ReviewReading(mode: mode, exposure: exposure,
                              noise: NoiseMeasurement(luma: 1, chroma: noise, patches: 20), raw: raw)
     }
@@ -125,13 +124,16 @@ func runReviewPassTests(_ directory: URL) throws {
     try check(!item.technical, "Measurements below the RAW thresholds")
     reading(-2, 5, 0.01).apply(to: &item)
     try check(item.exposure && item.noise && item.highlights, "RAW warning boundaries")
+    let unavailable = reading(0, 1, nil)
+    unavailable.apply(to: &item)
+    try check(!item.highlights && unavailable.incomplete, "No RAW risk from an embedded preview")
     reading(2, 1, nil, raw: false).apply(to: &item)
-    try check(item.exposure && !item.noise && item.highlights, "Corrected JPEG warning boundaries")
+    try check(item.exposure && !item.noise && item.highlights, "Source JPEG warning boundaries")
 
     // Make the first job finish off-thread, then leave before its main-queue callback.
     session.shots = [pick]
     session.groups = [pick.series: [pick]]
-    session.cache.save(reading(0, 5, 0), pick.id + ".quality1")
+    session.cache.save(reading(0, 5, 0), pick.id + ".quality2")
     session.query = Query(review: .technical)
     session.quality.refresh(session)
     session.cache.detailQueue.waitUntilAllOperationsAreFinished()

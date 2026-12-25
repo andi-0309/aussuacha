@@ -98,7 +98,7 @@ func runNoiseTests(_ directory: URL) throws {
         let value = 146 + 7 * a
         return (value, value, value)
     }
-    let reduction = PreviewExposure(ev: -2, clippedFraction: 0, addedFraction: 0)
+    let reduction = PreviewExposure(ev: -2, clippedFraction: 0)
     let reduced = reduction.render(grain, automatic: true, warnings: false)
     guard let high = NoiseMeasurement.measure(grain), high.warning,
         let low = NoiseMeasurement.measure(grain, correction: reduction), !low.warning,
@@ -128,7 +128,7 @@ func runNoiseTests(_ directory: URL) throws {
     else { throw GalleryError.message("Noise test – P3 images unavailable.") }
     for frame in [native, opaque, crop] {
         for ev in [-2.0, 1.3] {
-            let correction = PreviewExposure(ev: ev, clippedFraction: 0, addedFraction: 0)
+            let correction = PreviewExposure(ev: ev, clippedFraction: 0)
             let developed = correction.render(frame, automatic: true, warnings: false, raw: true)
             let full = try required(developed, "Corrected Display P3")
             guard NoiseMeasurement.measure(frame, correction: correction, raw: true) == full

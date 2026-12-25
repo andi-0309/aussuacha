@@ -124,7 +124,7 @@ func runPreloadTests(_ directory: URL) throws {
                         id: "raw-fixture", stamp: "", issue: nil)
     let input = cache.cached(all[0].source, 0)!
     let corrected = cache.cached(all[8].source, 0)!
-    let exposure = PreviewExposure(ev: 1.4, clippedFraction: 0.01, addedFraction: 0.02)
+    let exposure = PreviewExposure(ev: 1.4, clippedFraction: 0.01, recoveryRisk: 0.002)
     let noise = NoiseMeasurement(luma: 2.4, chroma: 1.2, patches: 85)
     let frame = DisplayFrame(fit: corrected, original: input, exposure: exposure, noise: noise, mode: portrait)
     guard let small = DisplayFrame(fitting: frame, limit: 120) else {
@@ -157,6 +157,20 @@ func runPreloadTests(_ directory: URL) throws {
     let path = cache.root.appending(path: source.id + ".rawfit1")
     let bytes = try Data(contentsOf: path)
     var legacy = try PropertyListSerialization.propertyList(from: bytes, format: nil) as! [String: Any]
+    legacy["version"] = 2
+    var oldExposure = legacy["exposure"] as! [String: Any]
+    oldExposure.removeValue(forKey: "recoveryRisk")
+    legacy["exposure"] = oldExposure
+    try PropertyListSerialization.data(fromPropertyList: legacy, format: .binary, options: 0).write(to: path)
+    let oldFit = PictureCache(cache.root).restoreFit(source, mode: portrait)
+    try check(oldFit != nil && oldFit?.exposure.recoveryRisk == nil, "Reused a preview as a recovery estimate")
+    legacy["mode"] = try PropertyListSerialization.propertyList(
+        from: PropertyListEncoder().encode(warnings), format: nil)
+    try PropertyListSerialization.data(fromPropertyList: legacy, format: .binary, options: 0).write(to: path)
+    try check(PictureCache(cache.root).restoreFit(source, mode: warnings) == nil,
+              "Restored a retired two-color warning")
+    legacy["mode"] = try PropertyListSerialization.propertyList(
+        from: PropertyListEncoder().encode(portrait), format: nil)
     legacy["version"] = 1
     try PropertyListSerialization.data(fromPropertyList: legacy, format: .binary, options: 0).write(to: path)
     try check(PictureCache(cache.root).restoreFit(source, mode: portrait) == nil,

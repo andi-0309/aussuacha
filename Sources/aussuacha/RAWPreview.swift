@@ -8,9 +8,12 @@ import UniformTypeIdentifiers
 struct RAWPreview: Codable {
     // Keep the existing filename to replace old previews without doubling disk
     // usage. A missing or mismatched format invalidates the exposure and noise.
-    private static let currentVersion = 2
+    private static let currentVersion = 3
     let version: Int
+    // The old neutral render is still useful during a full-resolution upgrade.
+    // Marked v2 previews contain the retired two-color warning.
     var isCurrent: Bool { version == Self.currentVersion }
+    var usable: Bool { isCurrent || (version == 2 && !mode.warnings) }
     let mode: DisplayMode
     let exposure: PreviewExposure
     let noise: NoiseMeasurement?
@@ -49,13 +52,14 @@ struct RAWPreview: Codable {
             else { return nil }
             return CGImageSourceCreateImageAtIndex(source, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary)
         }
-        guard version == Self.currentVersion, let image = decode(picture) else { return nil }
+        guard usable, let image = decode(picture) else { return nil }
         if let neutral {
             guard let original = decode(neutral), image.width == original.width, image.height == original.height
             else { return nil }
             return (image, original)
         }
-        guard !mode.warnings, !mode.automatic || exposure.ev == 0 else { return nil }
+        guard !mode.warnings || exposure.recoveryRisk == 0,
+              !mode.automatic || exposure.ev == 0 else { return nil }
         return (image, image)
     }
 }

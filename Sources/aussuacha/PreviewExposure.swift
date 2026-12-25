@@ -26,20 +26,24 @@ struct MeteringSubject: Equatable, Codable {
     }
 }
 
-/// Statistics describe the rendered preview, never the sensor data.
+/// Metering and highlight risk are independent of the display overlay.
 struct PreviewExposure: Codable, Equatable {
     let ev: Double
+    // For RAW this is only an inexpensive pre-screen of the neutral image.
+    // Never use it to label a highlight as lost.
     let clippedFraction: Double
-    let addedFraction: Double
-    // Available only when both RAW developments have actually been compared.
-    var remainingFraction: Double? = nil
+    var recoveryRisk: Double? = nil
+
+    func highlightFraction(raw: Bool) -> Double? {
+        raw ? recoveryRisk : clippedFraction
+    }
 
     static let warningEV = 2.0
     private static let maximumEV = 3.0
     var strongCorrection: Bool { abs(ev) >= Self.warningEV }
 
     static func measure(_ image: CGImage, raw: Bool = false, regions: [MeteringSubject] = []) -> PreviewExposure {
-        let neutral = PreviewExposure(ev: 0, clippedFraction: 0, addedFraction: 0)
+        let neutral = PreviewExposure(ev: 0, clippedFraction: 0)
         guard let raster = bitmap(image, scale: min(1, 640 / Double(max(image.width, image.height))), wide: raw),
             let data = raster.data
         else { return neutral }
@@ -81,12 +85,9 @@ struct PreviewExposure: Codable, Equatable {
         guard let request = subjectEV(faces: true) ?? subjectEV(faces: false) ?? meter(frame, face: false)
         else { return neutral }
         let ev = Double(Int((request * 10).rounded())) / 10
-        let curve = ExposureCurve(ev: ev)
-
-        // Highlight diagnostics still describe the entire image, including
-        // regions outside the metered subject. Use the same rule as the mask.
+        // A correction can saturate the display without losing any RAW
+        // detail. Only count highlights in the unadjusted image here.
         var original = 0
-        var added = 0
         var total = 0
         for y in 0..<raster.height {
             let row = data.advanced(by: y * raster.bytesPerRow).assumingMemoryBound(to: UInt32.self)
@@ -94,18 +95,14 @@ struct PreviewExposure: Codable, Equatable {
                 let pixel = row[x]
                 guard pixel >> 24 != 0 else { continue }
                 let (r, g, b) = components(pixel)
-                switch curve.clipping(r, g, b, peak: max(r, g, b), raw: raw) {
-                case .original: original += 1
-                case .added: added += 1
-                case .none: break
+                if raw ? min(r, g, b) >= 240 && max(r, g, b) >= 254 : max(r, g, b) == 255 {
+                    original += 1
                 }
                 total += 1
             }
         }
         guard total > 0 else { return neutral }
-        return PreviewExposure(
-            ev: ev, clippedFraction: Double(original) / Double(total),
-            addedFraction: Double(added) / Double(total))
+        return PreviewExposure(ev: ev, clippedFraction: Double(original) / Double(total))
     }
 
     private static func correction(_ lights: [Int], total: Int, raw: Bool, face: Bool) -> Double {
@@ -150,55 +147,13 @@ struct PreviewExposure: Codable, Equatable {
         return min(maximumEV, headroom, max(-maximumEV, request))
     }
 
-    /// Compare the two real RAW developments at matching coordinates. No
-    /// simulated gain is applied to an image that was already developed.
-    func developed(_ original: CGImage, adjusted: CGImage, warnings: Bool) -> (CGImage, PreviewExposure)? {
-        guard original.width == adjusted.width, original.height == adjusted.height else { return nil }
-        if !warnings && ev == 0 { return (adjusted, self) }
-        let scale = warnings ? 1 : min(1, 640 / Double(max(original.width, original.height)))
-        guard let after = Self.bitmap(adjusted, scale: scale, wide: true),
-            let before = ev == 0 ? after : Self.bitmap(original, scale: scale, wide: true),
-            let source = before.data, let destination = after.data
-        else { return nil }
-        defer { withExtendedLifetime((before, after)) {} }
-
-        var initial = 0
-        var added = 0
-        var remaining = 0
-        for y in 0..<after.height {
-            let from = source.advanced(by: y * before.bytesPerRow).assumingMemoryBound(to: UInt32.self)
-            let to = destination.advanced(by: y * after.bytesPerRow).assumingMemoryBound(to: UInt32.self)
-            for x in 0..<after.width {
-                let (r, g, b) = components(from[x])
-                let clipped = ExposureCurve.whiteHighlight(r, g, b)
-                if ev != 0 && (ev < 0 || !clipped) {
-                    let (rr, gg, bb) = components(to[x])
-                    if ExposureCurve.whiteHighlight(rr, gg, bb) {
-                        remaining += 1
-                        if !clipped {
-                            added += 1
-                            if warnings { to[x] = 0xFFFF_8800 }
-                        }
-                    }
-                }
-                if clipped {
-                    initial += 1
-                    if warnings { to[x] = 0xFFFF_0000 }
-                }
-            }
-        }
-        let n = Double(after.width * after.height)
-        let actual = PreviewExposure(
-            ev: ev, clippedFraction: Double(initial) / n, addedFraction: Double(added) / n,
-            remainingFraction: ev < 0 ? Double(remaining) / n : nil)
-        return (warnings ? (after.makeImage() ?? adjusted) : adjusted, actual)
-    }
-
     func render(
         _ image: CGImage, automatic: Bool, warnings: Bool, raw: Bool = false
     ) -> CGImage {
         let correction = automatic && ev.isFinite ? min(Self.maximumEV, max(-Self.maximumEV, ev)) : 0
-        guard correction != 0 || warnings, let raster = Self.bitmap(image, scale: 1, wide: raw),
+        // An embedded JPEG or a fallback rendering has no RAW risk map.
+        let markSource = warnings && !raw
+        guard correction != 0 || markSource, let raster = Self.bitmap(image, scale: 1, wide: raw),
             let data = raster.data
         else { return image }
         let curve = ExposureCurve(ev: correction)
@@ -206,7 +161,7 @@ struct PreviewExposure: Codable, Equatable {
         let jobs = raster.width * raster.height > 2_000_000 ? 4 : 1
         DispatchQueue.concurrentPerform(iterations: jobs) { index in
             bands.apply(
-                curve, warnings: warnings, raw: raw,
+                curve, warnings: markSource,
                 rows: (bands.height * index / jobs)..<(bands.height * (index + 1) / jobs))
         }
         return raster.makeImage() ?? image
@@ -253,7 +208,6 @@ private func components(_ pixel: UInt32) -> (Int, Int, Int) {
 
 /// One linear gain for all three channels preserves colour ratios. Above the
 /// knee a smooth shoulder trades highlight compression against new clipping.
-/// The same lookup determines the reported fractions and the actual mask.
 private struct ExposureCurve {
     let channels: [UInt8]
 
@@ -275,28 +229,6 @@ private struct ExposureCurve {
         }
         channels = table
     }
-
-    func clips(_ peak: Int) -> Bool { !channels.isEmpty && channels[peak * 257] == 255 }
-
-    enum Clipping { case none, original, added }
-
-    /// Two saturated channels, a nearly white third and high Display P3 luma.
-    /// This describes the preview only. It cannot determine sensor headroom.
-    fileprivate static func whiteHighlight(_ r: Int, _ g: Int, _ b: Int) -> Bool {
-        guard min(r, g, b) >= 240 else { return false }
-        let saturated = r == 255 ? g == 255 || b == 255 : g == 255 && b == 255
-        return saturated && 59 * r + 177 * g + 20 * b >= 248 * 256
-    }
-
-    func clipping(_ r: Int, _ g: Int, _ b: Int, peak: Int, raw: Bool) -> Clipping {
-        if peak == 255 && (!raw || Self.whiteHighlight(r, g, b)) { return .original }
-        guard clips(peak) else { return .none }
-        guard raw else { return .added }
-        let offset = peak * 256
-        let white = Self.whiteHighlight(
-            Int(channels[offset + r]), Int(channels[offset + g]), Int(channels[offset + b]))
-        return white ? .added : .none
-    }
 }
 
 // Each render owns its bitmap. Synchronous workers write disjoint rows, and
@@ -305,7 +237,7 @@ private struct PixelBands: @unchecked Sendable {
     let data: UnsafeMutableRawPointer
     let stride, width, height: Int
 
-    func apply(_ curve: ExposureCurve, warnings: Bool, raw: Bool, rows: Range<Int>) {
+    func apply(_ curve: ExposureCurve, warnings: Bool, rows: Range<Int>) {
         let table = curve.channels
         for y in rows {
             let row = data.advanced(by: y * stride).assumingMemoryBound(to: UInt32.self)
@@ -316,10 +248,9 @@ private struct PixelBands: @unchecked Sendable {
                 let (r, g, b) = components(pixel)
                 let peak = max(r, g, b)
                 let rgb: UInt32
-                switch warnings ? curve.clipping(r, g, b, peak: peak, raw: raw) : .none {
-                case .original: rgb = 0xFF0000
-                case .added: rgb = 0xFF8800
-                case .none:
+                if warnings && peak == 255 {
+                    rgb = 0xFF0000
+                } else {
                     guard !table.isEmpty else { continue }
                     let offset = peak * 256
                     rgb =

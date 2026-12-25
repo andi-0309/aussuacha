@@ -45,7 +45,7 @@ func runExposureTests(_ directory: URL) throws {
     let dark = try image(pattern)
     let exposure = PreviewExposure.measure(dark)
     try check(exposure.ev == 3 && exposure.strongCorrection, "Limited brightening")
-    try check(exposure.clippedFraction == 0.005 && exposure.addedFraction == 0.005, "Separate fractions")
+    try check(exposure.clippedFraction == 0.005, "Only source saturation counts")
     let data = try PropertyListEncoder().encode(exposure)
     let decoded = try PropertyListDecoder().decode(PreviewExposure.self, from: data)
     try check(decoded == exposure, "Cache")
@@ -58,8 +58,7 @@ func runExposureTests(_ directory: URL) throws {
     try check(rawWarnings == expected, "Warning without brightening")
     expected = lifted
     expected[2] = 0xFFFF_0000
-    expected[83] = 0xFFFF_8800
-    try check(warned == expected, "Warning colors and position")
+    try check(warned == expected, "One red warning independent of auto exposure")
     try check(lifted[83] == 0xFFFF_FFFF && lifted[98] < 0xFFFF_FFFF, "Highlight protection")
     try check((94...97).contains(Int(lifted[0] & 255)), "Three stops of linear brightening")
     let original = try pixels(dark)
@@ -70,14 +69,14 @@ func runExposureTests(_ directory: URL) throws {
     let white = try image([0xFFFF_FFFF], width: 1)
     let bright = PreviewExposure.measure(white, raw: true)
     try check(
-        bright.ev == -1.5 && !bright.strongCorrection && bright.clippedFraction == 1 && bright.addedFraction == 0,
+        bright.ev == -1.5 && !bright.strongCorrection && bright.clippedFraction == 1 && bright.recoveryRisk == nil,
         "Bright photo")
     for sign in [-1.0, 1.0] {
-        let mild = PreviewExposure(ev: sign * 1.9, clippedFraction: 0, addedFraction: 0)
-        let strong = PreviewExposure(ev: sign * 2.0, clippedFraction: 0, addedFraction: 0)
+        let mild = PreviewExposure(ev: sign * 1.9, clippedFraction: 0)
+        let strong = PreviewExposure(ev: sign * 2.0, clippedFraction: 0)
         try check(!mild.strongCorrection && strong.strongCorrection, "Two-stop warning boundary")
     }
-    let reduction = PreviewExposure(ev: -3, clippedFraction: 1, addedFraction: 0)
+    let reduction = PreviewExposure(ev: -3, clippedFraction: 1)
     let dimmed = try pixels(reduction.render(white, automatic: true, warnings: false))
     try check((98...100).contains(Int(dimmed[0] & 255)), "Three stops of linear darkening")
     let marked = try pixels(bright.render(white, automatic: true, warnings: true))
@@ -87,47 +86,61 @@ func runExposureTests(_ directory: URL) throws {
     let red = try pixels(alpha.render(transparent, automatic: false, warnings: true))
     try check(alpha.clippedFraction == 1 && red == [0, 0x8080_0000], "Transparency")
 
-    // RAW warnings describe nearly white, clipped display pixels only. Saturated
-    // colour and yellow highlights still count in the default diagnostics.
-    var colors = [UInt32](repeating: 0xFF20_2020, count: 800)
-    colors[0] = 0xFFFF_FFFF
-    colors[1] = 0xFFFF_FFF0
-    colors[2] = 0xFFF0_FFFF
-    colors[3] = 0xFFFF_F0FF
-    colors[4] = 0xFFFF_FF00
-    colors[5] = 0xFFFF_1928
-    colors[6] = 0xFFFF_FEFE
-    colors[7] = 0xFFFD_FDFD
-    colors[8] = 0xFFFD_1928
-    colors[9] = 0xFFFF_FFE0
-    let colorful = try image(colors, wide: true)
+    // A preview alone cannot distinguish lost detail from recoverable white.
+    let colorful = try image([0xFFFF_FFFF, 0xFFFF_FFF0, 0xFFFF_0033, 0xFFFF_FEFE], width: 4, wide: true)
     let raw = PreviewExposure.measure(colorful, raw: true)
-    let standard = PreviewExposure.measure(try image(colors))
-    try check(raw.ev == standard.ev && standard.clippedFraction == 8.0 / 800, "RAW changed exposure")
-    try check(raw.clippedFraction == 3.0 / 800 && raw.addedFraction == 2.0 / 800, "Separate RAW highlights")
-    let before = try pixels(raw.render(colorful, automatic: false, warnings: true, raw: true))
-    var expectedBefore = colors
-    for i in [0, 1, 2] { expectedBefore[i] = 0xFFFF_0000 }
-    try check(before == expectedBefore, "RAW colors before auto exposure")
-    let after = try pixels(raw.render(colorful, automatic: true, warnings: true, raw: true))
-    var expectedAfter = try pixels(raw.render(colorful, automatic: true, warnings: false, raw: true))
-    try check(
-        expectedAfter == pixels(standard.render(try image(colors), automatic: true, warnings: false)),
-        "RAW highlight warning affected the tone curve")
-    for i in [0, 1, 2] { expectedAfter[i] = 0xFFFF_0000 }
-    for i in [6, 7] { expectedAfter[i] = 0xFFFF_8800 }
-    try check(after == expectedAfter, "RAW overlay and fractions disagree")
+    try check(raw.clippedFraction > 0 && raw.highlightFraction(raw: true) == nil, "Unverified RAW highlights")
+    for auto in [true, false] {
+        let before = try pixels(raw.render(colorful, automatic: auto, warnings: false, raw: true))
+        let after = try pixels(raw.render(colorful, automatic: auto, warnings: true, raw: true))
+        try check(before == after, "Preview-only RAW warning")
+    }
 
-    // A mostly clipped frame must remain diagnosable after darkening.
-    var highKey = [UInt32](repeating: 0xFFFF_FFFF, count: 100)
-    highKey[40] = 0xFFFE_FEFE
-    let pale = try image(highKey)
-    let highlights = PreviewExposure.measure(pale, raw: true)
-    let paleMask = try pixels(highlights.render(pale, automatic: true, warnings: true, raw: true))
-    try check(
-        highlights.clippedFraction == 0.99 && highlights.addedFraction == 0
-            && paleMask.filter { $0 == 0xFFFF_0000 }.count == 99 && paleMask[40] != 0xFFFF_0000,
-        "Confused clipped RAW areas with near-white tones")
+    // A bright, flat ceiling after the recovery pull survives. Textured
+    // whites, a small glint and a single saturated channel stay clear.
+    let w = 64, h = 48
+    let flat = SIMD4<Float>(0.42, 0.42, 0.42, 1)
+    var linear = [SIMD4<Float>](repeating: SIMD4(0.11, 0.11, 0.11, 1), count: w * h)
+    for y in 4..<18 {
+        for x in 37..<58 {
+            let v: Float = (x + y).isMultiple(of: 2) ? 0.42 : 0.395
+            linear[y * w + x] = SIMD4(v, v, v, 1)
+            linear[(y + 22) * w + x] = SIMD4(0.42, 0.34, 0.29, 1)
+        }
+    }
+    for y in 26..<29 { for x in 4..<7 { linear[y * w + x] = flat } }
+    try check(RAWHighlights.detect(linear, width: w, height: h) == .clear, "Spurious RAW risk")
+    for y in 4..<18 { for x in 4..<22 { linear[y * w + x] = flat } }
+    // A brighter isolated reflection cannot set the threshold for the rest.
+    for y in 35..<38 { for x in 3..<6 { linear[y * w + x] = SIMD4(0.55, 0.55, 0.55, 1) } }
+    guard let map = RAWHighlights.detect(linear, width: w, height: h) else { throw Failure(name: "No map") }
+    try check(map.valid && map.fraction == 192.0 / Double(w * h), "Area of broad RAW highlight")
+    let testRAW = directory.appending(path: "synthetic.nef")
+    let canvas = try image(Array(repeating: 0xFFFF_FFFF, count: w * h * 4), width: 2 * w, wide: true)
+    var probes = 0
+    let base = DisplayFrame(canvas, mode: DisplayMode(automatic: false, warnings: false),
+                            fullSize: true, url: testRAW) { _ in probes += 1; return map }
+    guard let overlay = DisplayFrame(marking: base) else { throw Failure(name: "No RAW overlay") }
+    let mask = try pixels(overlay.image)
+    try check(probes == 1 && base.image === canvas && overlay.original === canvas && overlay.noise == base.noise
+              && overlay.exposure == base.exposure && overlay.exposure.recoveryRisk == map.fraction
+              && overlay.image.colorSpace?.name == CGColorSpace.displayP3, "J altered RAW measurements")
+    for i in mask.indices {
+        let expected = (10..<42).contains(i % (w * 2)) && (10..<34).contains(i / (w * 2))
+        try check(mask[i] == (expected ? 0xFFFF_0000 : 0xFFFF_FFFF), "Mask position or color")
+    }
+    let unavailable = DisplayFrame(canvas, mode: overlay.mode, fullSize: true, url: testRAW) { _ in nil }
+    try check(unavailable.image === canvas && unavailable.exposure.recoveryRisk == nil,
+              "Missing probe treated as known RAW risk")
+    let clear = DisplayFrame(canvas, mode: overlay.mode, fullSize: true, url: testRAW) { _ in .clear }
+    guard let saved = RAWPreview(clear), let restored = DisplayFrame(stored: saved) else {
+        throw Failure(name: "Could not reload a clear warning with auto exposure off")
+    }
+    try check(restored.image === restored.original && restored.exposure.recoveryRisk == 0, "Empty mask cache")
+    let corrupt = RAWHighlights(width: w, height: h, runs: [.init(row: h, start: 0, end: 4)])
+    try check(!corrupt.valid && corrupt.marking(canvas) === canvas &&
+              RAWHighlights.detect(Array(repeating: .zero, count: w * h), width: w, height: h) == nil,
+              "Invalid highlight data")
 
     // A bright scene with intact detail should not become grey, nor a
     // dark background wash out a subject that is already properly exposed.
@@ -185,7 +198,7 @@ func runExposureTests(_ directory: URL) throws {
     let portrait = try greys(scene + [(255, 3)])
     let nearWhite = try greys(scene + [(254, 3)])
     let reduced = PreviewExposure.measure(portrait, raw: true)
-    try check(reduced.ev == -0.9 && reduced.clippedFraction == 0.03 && reduced.addedFraction == 0,
+    try check(reduced.ev == -0.9 && abs(reduced.clippedFraction - 0.10) < 0.0001,
               "Overexposed midtones and bright areas")
     try check(PreviewExposure.measure(nearWhite, raw: true).ev == reduced.ev
               && PreviewExposure.measure(nearWhite).ev < 0, "Correction required clipping")
@@ -198,36 +211,10 @@ func runExposureTests(_ directory: URL) throws {
     let extremes = try greys([(251, 100)])
     try check(PreviewExposure.measure(extremes, raw: true).ev < 0, "Bright area without clipping")
 
-    // Use separate native developments. Orange is based on the actual
-    // result from the decoder. A flat gain table would predict other pixels.
-    let first = try image([0xFFFF_FFFF, 0xFFFD_FDFD, 0xFF83_7365, 0xFFFF_0033], width: 4, wide: true)
-    let second = try image([0xFFFF_FFFF, 0xFFFE_FEFE, 0xFFFF_FFFF, 0xFFFF_0033], width: 4, wide: true)
-    let gain = PreviewExposure(ev: 0.8, clippedFraction: 0.25, addedFraction: 0)
-    guard let mask = gain.developed(first, adjusted: second, warnings: true),
-        let plain = gain.developed(first, adjusted: second, warnings: false)
-    else { throw Failure(name: "Separate RAW developments") }
-    try check(
-        plain.0 === second && plain.1 == mask.1 && plain.1.addedFraction == 0.25
-            && plain.1.clippedFraction == 0.25, "Original and additional highlights")
-    try check(
-        try pixels(mask.0) == [0xFFFF_0000, 0xFFFE_FEFE, 0xFFFF_8800, 0xFFFF_0033],
-        "Warning overlay on developed RAW pixels")
-    try check(mask.0.colorSpace?.name == CGColorSpace.displayP3, "RAW preview color space")
-    try check(gain.developed(white, adjusted: second, warnings: true) == nil, "Mismatched image dimensions")
-
-    let recovery = PreviewExposure(ev: -0.9, clippedFraction: 0, addedFraction: 0)
-    let partly = try image([0xFFFF_FFFF, 0xFFFF_FFFF, 0xFFFA_FAFA, 0xFF60_6060], width: 4, wide: true)
-    guard let recovered = recovery.developed(partly, adjusted: first, warnings: false),
-        let overlay = recovery.developed(partly, adjusted: first, warnings: true)
-    else { throw Failure(name: "Missing darker RAW development") }
-    try check(recovered.1.clippedFraction == 0.5 && recovered.1.remainingFraction == 0.25
-              && recovered.1.addedFraction == 0 && recovered.1 == overlay.1, "Remaining RAW highlights")
-    try check(try pixels(overlay.0).prefix(2).allSatisfy { $0 == 0xFFFF_0000 }, "Original highlight overlay")
-
     // Achromatic ramps should remain neutral across all preview settings.
     let ramp = try image((0...255).map { 0xFF00_0000 | UInt32($0) * 0x0001_0101 }, width: 256)
     for ev in [-3.0, -2.0, -1.5, -1.0, 0, 0.5, 1.0, 2.0, 3.0] {
-        let tone = PreviewExposure(ev: ev, clippedFraction: 0, addedFraction: 0)
+        let tone = PreviewExposure(ev: ev, clippedFraction: 0)
         let values = try pixels(tone.render(ramp, automatic: true, warnings: false, raw: true))
         try check(
             values.allSatisfy { ($0 & 255) == (($0 >> 8) & 255) && ($0 & 255) == (($0 >> 16) & 255) },
@@ -241,7 +228,7 @@ func runExposureTests(_ directory: URL) throws {
     wide[wide.count - 1] = 0xFFFF_FFFF
     let frame = try image(wide, width: 2000)
     let limited = PreviewExposure.measure(frame)
-    try check(limited.ev > 0 && !limited.strongCorrection && limited.addedFraction == 0, "Large highlight areas")
+    try check(limited.ev > 0 && !limited.strongCorrection, "Large highlight areas")
     let rendered = limited.render(frame, automatic: true, warnings: true)
     let output = try pixels(rendered)
     try check(rendered.width == 2000 && rendered.height == 1001 && output.last == 0xFFFF_0000, "Full resolution")

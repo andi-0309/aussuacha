@@ -45,9 +45,11 @@ final class DisplayFrame {
     let noise: NoiseMeasurement?
     let raw: Bool
     let native: Bool
+    private let recoveryMap: RAWHighlights?
     let mode: DisplayMode
 
-    init(_ input: CGImage, mode: DisplayMode, fullSize: Bool, url: URL? = nil) {
+    init(_ input: CGImage, mode: DisplayMode, fullSize: Bool, url: URL? = nil,
+         probe: (URL) -> RAWHighlights? = RAWHighlights.probe) {
         self.mode = mode
         self.original = input
         let isRAW = url.map(Imaging.isRAW) ?? false
@@ -56,51 +58,40 @@ final class DisplayFrame {
         if fullSize, isRAW, let url {
             let ev = mode.automatic ? meter.ev : 0
             let developed = ev == 0 ? input : Imaging.developedRAW(url, ev: ev)
-            let requested = PreviewExposure(ev: ev, clippedFraction: meter.clippedFraction, addedFraction: 0)
-            if let developed,
-                let result = requested.developed(input, adjusted: developed, warnings: mode.warnings)
-            {
-                image = result.0
-                exposure =
-                    mode.automatic
-                    ? result.1
-                    : PreviewExposure(
-                        ev: meter.ev, clippedFraction: result.1.clippedFraction, addedFraction: 0)
+            if let developed, developed.width == input.width, developed.height == input.height {
+                let map: RAWHighlights? = meter.clippedFraction > 0 ? probe(url) : .clear
+                recoveryMap = map
+                image = mode.warnings ? map?.marking(developed) ?? developed : developed
+                var reading = meter
+                reading.recoveryRisk = map?.fraction
+                exposure = reading
                 noise = NoiseMeasurement.measure(developed)
                 native = true
                 return
             }
         }
         native = false
+        recoveryMap = nil
         exposure = meter
         let rendered = meter.render(input, automatic: mode.automatic, warnings: mode.warnings, raw: isRAW)
         image = rendered
         if !fullSize {
             noise = nil
-        } else if mode.warnings {
+        } else if mode.warnings && !isRAW {
             // Apply the same correction to clean patches. Never measure the mask.
             noise = NoiseMeasurement.measure(input, correction: mode.automatic ? meter : nil, raw: isRAW)
         } else {
             noise = NoiseMeasurement.measure(rendered)
         }
     }
-    /// J only adds colour to the pixels already displayed. In particular it
-    /// should never ask the RAW decoder to develop the same file a second time.
-    init?(marking plain: DisplayFrame, original: CGImage) {
+    /// Reuse the recovery probe, native development and noise reading for J.
+    init?(marking plain: DisplayFrame) {
         guard plain.native, !plain.mode.warnings else { return nil }
-        let value = plain.exposure
-        let actual = PreviewExposure(
-            ev: plain.mode.automatic ? value.ev : 0,
-            clippedFraction: value.clippedFraction, addedFraction: value.addedFraction)
-        guard let (marked, summary) = actual.developed(original, adjusted: plain.image, warnings: true) else {
-            return nil
-        }
         mode = plain.mode.markingHighlights(true)
-        image = marked
-        self.original = original
-        exposure = PreviewExposure(
-            ev: value.ev, clippedFraction: summary.clippedFraction,
-            addedFraction: summary.addedFraction, remainingFraction: summary.remainingFraction)
+        recoveryMap = plain.recoveryMap
+        image = plain.recoveryMap?.marking(plain.image) ?? plain.image
+        original = plain.original
+        exposure = plain.exposure
         raw = true
         native = true
         noise = plain.noise
@@ -134,6 +125,7 @@ final class DisplayFrame {
     init(fit: CGImage, original: CGImage, exposure: PreviewExposure, noise: NoiseMeasurement?, mode: DisplayMode)
     {
         image = fit
+        recoveryMap = nil
         self.original = original
         self.exposure = exposure
         self.noise = noise
@@ -145,6 +137,16 @@ final class DisplayFrame {
 }
 
 extension PictureCache {
+    func frame(_ image: CGImage, source: Source, mode: DisplayMode, fullSize: Bool) -> DisplayFrame {
+        let frame = DisplayFrame(image, mode: mode, fullSize: fullSize, url: source.url) { _ in
+            self.recoveryMap(source)
+        }
+        if fullSize && !mode.warnings {
+            save(ReviewReading(frame), source.id + ".quality2")
+        }
+        return frame
+    }
+
     private func displayKey(_ source: Source, _ size: Int, _ mode: DisplayMode) -> NSString {
         "\(source.id)-\(size)-\(mode.cacheKey)" as NSString
     }
@@ -163,7 +165,10 @@ extension PictureCache {
     }
 
     private func storeFit(_ frame: DisplayFrame, source: Source) {
-        guard frame.raw, cachedFit(source, mode: frame.mode) == nil,
+        let cached = cachedFit(source, mode: frame.mode)
+        // A legacy unmarked preview is useful while loading. Replace it
+        // once the native result also has a measured highlight risk.
+        guard frame.raw, cached == nil || (cached?.exposure.recoveryRisk == nil && frame.exposure.recoveryRisk != nil),
             let fit = DisplayFrame(fitting: frame)
         else { return }
         cacheFit(fit, source: source)
@@ -218,20 +223,17 @@ extension PictureCache {
                     if let hit = self.cachedDisplay(source, size: 0, mode: normal) {
                         base = hit
                     } else {
-                        base = DisplayFrame(input, mode: normal, fullSize: true, url: source.url)
+                        base = self.frame(input, source: source, mode: normal, fullSize: true)
                         save(base)
                     }
                     guard op?.isCancelled == false else { return nil }
-                    if let marked = DisplayFrame(marking: base, original: input) {
+                    if let marked = DisplayFrame(marking: base) {
                         save(marked)
                         return marked
                     }
                 }
-                let frame = DisplayFrame(input, mode: mode, fullSize: size == 0, url: source.url)
+                let frame = self.frame(input, source: source, mode: mode, fullSize: size == 0)
                 save(frame)
-                if size == 0, !mode.warnings, op?.isCancelled == false {
-                    self.save(ReviewReading(frame), source.id + ".quality1")
-                }
                 return frame
             }
             guard op?.isCancelled == false else { return }
@@ -270,28 +272,13 @@ struct ExposureNotice: Equatable {
     var highISO: Bool { (iso ?? 0) >= Self.highISO }
     let noise: NoiseMeasurement?
     var raw = false
-    var showHighlights: Bool { mode.warnings || (raw ? clipped >= 0.003 : clipped > 0) }
-    var highlightHelp: String {
-        let condition =
-            raw
-            ? "Near-white areas with at least two saturated channels. Warning at 0.3% of the frame."
-            : "At least one color channel is saturated."
-        return "Highlight warning · J\n" + condition
-            + "\nRed shows existing clipping. Orange shows additional clipping after correction. The RAW may retain more detail than this preview."
-    }
+    var highlightFraction: Double? { exposure.highlightFraction(raw: raw) }
+    var highlightWarning: Bool { (highlightFraction ?? 0) >= (raw ? 0.003 : 0.0001) }
     var clippingText: String {
-        if mode.automatic && exposure.ev < 0 {
-            let before = percent(exposure.clippedFraction)
-            if let remaining = exposure.remainingFraction {
-                return "Clipping " + before + " → " + percent(remaining)
-            }
-            return "Clipping before correction " + before
-        }
-        return "Clipping " + percent(clipped)
+        guard let value = highlightFraction else { return "RAW highlight check unavailable" }
+        return (raw ? "RAW highlight risk " : "Source clipping ") + percent(value)
     }
     var contextWarning: Bool { highISO || exposure.strongCorrection }
-    var added: Double { mode.automatic ? exposure.addedFraction : 0 }
-    var clipped: Double { exposure.clippedFraction + added }
     var gain: String {
         String(
             format: exposure.ev == 0 ? "%.1f EV" : "%+.1f EV", locale: Locale(identifier: "en_US_POSIX"),
@@ -328,8 +315,12 @@ extension ExposureNotice {
     }
 
     var lightHelp: String {
-        let detail = "Before " + percent(exposure.clippedFraction) + " · Added " + percent(added)
-        return clippingText + " · " + detail + "\n" + highlightHelp
+        if raw {
+            return clippingText + " · J\nRed marks areas that may be hard to recover. "
+                + "The check looks for flat highlights in a separate RAW rendering at −2 EV. "
+                + "Auto exposure does not affect the result."
+        }
+        return clippingText + " · J\nRed marks saturated channels in the original image, before auto exposure."
     }
 }
 
@@ -395,10 +386,10 @@ struct CompactExposure: View {
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: notice.mode.warnings ? "sun.max.fill" : "sun.max")
-                    Text(notice.percent(notice.clipped))
+                    Text(notice.highlightFraction.map(notice.percent) ?? (pending ? "…" : "–"))
                 }
             }
-            .foregroundStyle(notice.clipped >= (notice.raw ? 0.003 : 0.0001) ? amber : notice.mode.warnings ? .appBlue : normal)
+            .foregroundStyle(notice.highlightWarning ? amber : notice.mode.warnings ? .appBlue : normal)
             .help(notice.lightHelp)
             .accessibilityLabel(notice.clippingText)
         }
@@ -408,22 +399,19 @@ struct CompactExposure: View {
 func runExposureNoticeTests(_ directory: URL) throws {
     func report(_ iso: Int?, _ gain: Double, automatic: Bool = true) -> ExposureNotice {
         ExposureNotice(
-            exposure: PreviewExposure(ev: gain, clippedFraction: 0.02, addedFraction: 0.04),
+            exposure: PreviewExposure(ev: gain, clippedFraction: 0.02),
             mode: DisplayMode(automatic: automatic, warnings: false), iso: iso, noise: nil)
     }
-    func highlight(_ amount: Double, raw: Bool = true, warnings: Bool = false) -> Bool {
+    func highlight(_ risk: Double?, automatic: Bool = true, warnings: Bool = false) -> ExposureNotice {
         ExposureNotice(
-            exposure: PreviewExposure(ev: 0, clippedFraction: amount, addedFraction: 0),
-            mode: DisplayMode(automatic: false, warnings: warnings), iso: nil, noise: nil, raw: raw
-        ).showHighlights
+            exposure: PreviewExposure(ev: 1.2, clippedFraction: 0.06, recoveryRisk: risk),
+            mode: DisplayMode(automatic: automatic, warnings: warnings), iso: nil, noise: nil, raw: true)
     }
-    let recovered = ExposureNotice(
-        exposure: PreviewExposure(ev: -0.9, clippedFraction: 0.027, addedFraction: 0, remainingFraction: 0.004),
-        mode: DisplayMode(automatic: true, warnings: false), iso: nil, noise: nil, raw: true)
-    guard recovered.showHighlights, recovered.clippingText == "Clipping 2.7% → 0.4%"
-    else { throw GalleryError.message("Incorrect before and after highlight values.") }
-    guard !highlight(0.0029), highlight(0.003), highlight(0, warnings: true), highlight(0.0001, raw: false)
-    else { throw GalleryError.message("Unexpected RAW highlight area threshold.") }
+    guard !highlight(nil).highlightWarning, highlight(nil).highlightFraction == nil,
+          !highlight(0.0029).highlightWarning, highlight(0.003).highlightWarning,
+          highlight(0.004).clippingText == "RAW highlight risk 0.4%",
+          highlight(0.004, automatic: false, warnings: true).clippingText == highlight(0.004).clippingText
+    else { throw GalleryError.message("RAW warnings must describe the recovery result.") }
     guard !report(nil, 0).contextWarning, !report(3199, 1.9).contextWarning, report(3200, 0).highISO,
         report(800, 2).contextWarning, report(6400, 2).context.contains("ISO 6400"),
         !report(6400, 1.9).exposure.strongCorrection, report(100, 2).exposureHelp.contains("±2.0 EV"),
@@ -433,7 +421,7 @@ func runExposureNoticeTests(_ directory: URL) throws {
         report(nil, -2).contextWarning, report(nil, 0, automatic: false).context == "Auto off",
         report(nil, -1.9, automatic: false).context == "Auto off",
         report(nil, -2, automatic: false).context == "Auto off · Suggested -2.0 EV",
-        report(nil, 1.5, automatic: false).clipped == 0.02,
-        abs(report(100, 1.5).clipped - 0.06) < 0.0001
+        report(nil, 1.5, automatic: false).highlightFraction == 0.02,
+        report(100, 1.5).highlightFraction == 0.02
     else { throw GalleryError.message("Unexpected exposure or ISO warning.") }
 }

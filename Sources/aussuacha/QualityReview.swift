@@ -33,7 +33,7 @@ struct ReviewFinding: Equatable {
         if soft { items.append("Soft focus") }
         if noise { items.append("High noise") }
         if exposure { items.append("Strong correction") }
-        if highlights { items.append("Clipped highlights") }
+        if highlights { items.append("Highlight risk") }
         return items.joined(separator: " · ")
     }
 
@@ -113,11 +113,10 @@ struct ReviewReading: Codable {
     func apply(to finding: inout ReviewFinding) {
         finding.noise = noise?.warning == true
         finding.exposure = exposure.strongCorrection
-        let saturation = mode.automatic
-            ? exposure.remainingFraction ?? (exposure.clippedFraction + exposure.addedFraction)
-            : exposure.clippedFraction
-        finding.highlights = saturation >= (raw ? 0.01 : 0.005)
+        finding.highlights = (exposure.highlightFraction(raw: raw) ?? 0) >= (raw ? 0.01 : 0.005)
     }
+
+    var incomplete: Bool { noise == nil || (raw && exposure.recoveryRisk == nil) }
 }
 
 /// Only the optional quality pass checks native pixels. Run one low-priority
@@ -189,7 +188,7 @@ struct ReviewReading: Codable {
         for shot in selected.reversed() {
             guard let expected = requested[shot.id] else { continue }
             if let reading = readings[shot.id], reading.mode == expected {
-                if reading.noise == nil { incomplete += 1 }
+                if reading.incomplete { incomplete += 1 }
                 continue
             }
             if failed[shot.id] == expected { incomplete += 1 }
@@ -209,18 +208,22 @@ struct ReviewReading: Codable {
         op.addExecutionBlock { [weak self, weak session, weak op] in
             guard op?.isCancelled == false else { return }
             let reading: ReviewReading? = autoreleasepool {
-                if let saved: ReviewReading = cache.read(source.id + ".quality1"), saved.mode == mode { return saved }
+                let key = source.id + ".quality2"
+                if let saved: ReviewReading = cache.read(key), saved.mode == mode,
+                   !saved.raw || saved.exposure.recoveryRisk != nil { return saved }
                 if let frame = cache.cachedDisplay(source, size: 0, mode: mode)
-                    ?? cache.cachedFit(source, mode: mode) { return ReviewReading(frame) }
+                    ?? cache.cachedFit(source, mode: mode), !frame.raw || frame.exposure.recoveryRisk != nil {
+                    return ReviewReading(frame)
+                }
                 if Imaging.isRAW(source.url), let entry: RAWPreview = cache.read(source.id + ".rawfit1"),
-                    entry.isCurrent, entry.mode.markingHighlights(false) == mode {
-                    return ReviewReading(mode: mode, exposure: entry.exposure, noise: entry.noise, raw: true)
+                   entry.isCurrent, entry.exposure.recoveryRisk != nil,
+                   entry.mode.markingHighlights(false) == mode {
+                    let value = ReviewReading(mode: mode, exposure: entry.exposure, noise: entry.noise, raw: true)
+                    cache.save(value, key)
+                    return value
                 }
                 guard op?.isCancelled == false, let image = cache.load(source, 0), op?.isCancelled == false else { return nil }
-                let frame = DisplayFrame(image, mode: mode, fullSize: true, url: source.url)
-                let value = ReviewReading(frame)
-                cache.save(value, source.id + ".quality1")
-                return value
+                return ReviewReading(cache.frame(image, source: source, mode: mode, fullSize: true))
             }
             DispatchQueue.main.async {
                 guard let self, let session, self.ticket == generation else { return }
@@ -236,7 +239,7 @@ struct ReviewReading: Codable {
         remaining -= 1
         if let reading {
             readings[source.id] = reading
-            if reading.noise == nil { incomplete += 1 }
+            if reading.incomplete { incomplete += 1 }
             var item = findings[source.id] ?? ReviewFinding()
             reading.apply(to: &item)
             if item.matches(.quality), findings[source.id] != item {

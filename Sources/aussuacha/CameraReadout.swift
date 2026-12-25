@@ -75,7 +75,7 @@ func runCameraReadoutTests(_ directory: URL) throws {
 
     let token = UUID()
     let notice = ExposureNotice(
-        exposure: PreviewExposure(ev: -0.5, clippedFraction: 0.01, addedFraction: 0),
+        exposure: PreviewExposure(ev: -0.5, clippedFraction: 0.01),
         mode: DisplayMode(automatic: true, warnings: false), iso: 400, noise: nil)
     let reading = ImageReadout(selection: token, notice: notice, pending: true)
     try check(reading.forSelection(token)?.notice == notice, "Measurements for active photo")

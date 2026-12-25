@@ -92,7 +92,10 @@ struct PhotoNotes: View {
         }
         if focus != "–" { lines.append("Sharpness \(focus)/9") }
         if !faces.isEmpty { lines.append(FaceRating.detail(faces)) }
-        if let analysis = shot.analysis { lines += Self.extraHints(analysis.hints) }
+        if let analysis = shot.analysis {
+            let raw = Imaging.isRAW(shot.source.url)
+            lines += Self.extraHints(analysis.hints).filter { !raw || $0 != "Check highlights" }
+        }
         if let comparison { lines.append(comparison) }
         return lines.joined(separator: "\n")
     }
