@@ -36,6 +36,32 @@ By default, the current photo stays on screen after you rate it. Turn on **Revie
 
 For an unrated photo, **X** rejects the displayed suggestion locally without setting an Adobe reject flag. **K** moves on and excludes the unrated photo from learning. To save a zero-star rating, press **0**.
 
+## Review views
+
+Open the menu next to the folder or choose **Review → Review views**. Each preset starts across the folder and preserves sorting. You can still change any of the star, color, and camera filters.
+
+| View | What you see |
+|---|---|
+| First pass | All photos |
+| Refine selection | Photos with 1, 2, or 3 stars |
+| Black and white | Photos with 2 stars |
+| Highlights | Photos with 3 stars |
+| Series without a pick | Readable candidates from multi-photo series with no saved stars |
+| Quality check | One candidate per missed series and selected photos that may deserve another look |
+
+**Hold C** to preview a strong alternative in the same series. Release it to restore your original photo and framing. The app keeps the active thumbnail in place and shows the alternative’s name below the photo. The comparison is read-only and leaves the alternative’s viewing history unchanged. **B** takes you to the favorite if you want to rate it.
+
+The face tiles follow the closest matches in position and size. If there is no match, an approximate crop appears without a score. People changing places can confuse the alignment.
+
+**Press Q** for an optional final check. The status bar shows why the photo appears. For similar picks or a sharper alternative, hold **C** to compare the pair. A camera, color, or star filter can hide the other image. To focus on one concern, open **Check by issue** in the review views menu.
+
+- **Similar picks** looks for selected photos in one series with very similar composition and comparable facial expressions.
+- **Sharper alternatives** looks for a similar unselected frame with a substantial focus advantage.
+- **Possible blinks** checks visible closed eyes on prominent faces. A missing eye alone does not trigger a warning.
+- **Technical warnings** covers soft focus, corrections of at least ±2 EV, measured noise of σ 5 or more, and substantial clipping. The final check uses a higher clipping threshold than the preview, 1% for RAW and 0.5% for other formats.
+
+The app checks full-resolution measurements in the background. The status bar reports progress and any incomplete measurements. Leaving the check stops pending work. Press **Q** again to restore your filters and, when available, the photo you started from. The check never assigns or removes stars.
+
 ## Keyboard shortcuts
 
 | Keys | Action |
@@ -43,6 +69,10 @@ For an unrated photo, **X** rejects the displayed suggestion locally without set
 | ⌘O · ⌘R | Open a folder · rescan |
 | ↑ ↓ · ← → | Browse photos · switch series or move between crops when zoomed in |
 | ⌘↑ ⌘↓ | Browse within the current series |
+| Hold C | Compare with an alternative in the same series, then release to return |
+| S | Collapse other series or expand all |
+| Q | Check the selection or return to your previous view |
+| H | Show only the photo or restore the panels |
 | B | Jump to the visible series favorite and back |
 | Return or Enter | Accept the displayed AI suggestion |
 | 0 · 1 · 2 · 3 | No pick · keep · black-and-white edit · highlight |
@@ -69,13 +99,15 @@ Two and three stars help you plan edits and delivery. You still choose how to pr
 
 **Formats.** The app looks for NEF, RAF, CR2, CR3, ARW, DNG, JPEG, HEIC, and TIFF files. Full-resolution RAW decoding depends on your camera model and macOS version. The scan skips hidden files, symbolic links to photos, macOS packages, and Lightroom catalogs, previews, and Smart Previews.
 
-**New photos.** Click **Rescan** or press **⌘R**. If photos are missing, check the filters and read permissions for subfolders. Star and color counts cover the entire scanned folder. The zero-star filter includes unrated photos. An external reject rating of −1 is separate.
+**New photos.** Choose **Rescan** from the folder menu or press **⌘R**. If photos are missing, check the filters and read permissions for subfolders. Star and color counts cover the entire scanned folder. The zero-star filter includes unrated photos. An external reject rating of −1 is separate.
 
 **Filters.** Click any combination of star ratings and color labels in the top toolbar. No modifier key is needed. With **1 ★** and **2 ★** selected, adding **Red** and **Blue** shows red or blue photos with either one or two stars. Choose a camera to narrow the results further. You can include unlabelled photos and custom XMP labels too. Clearing the last value in a group removes that restriction. Filtering leaves saved ratings and labels unchanged.
 
 **Sorting.** Sort by capture time, file name, camera, rating, color, AI pick, or series favorite. The curved arrow beside the sort controls resets the filters and sort order.
 
 **Filmstrip.** A blue outline marks the active photo. A line connects photos in a series, and extra space separates groups. Drag the filmstrip’s right edge to resize thumbnails. Double-click to restore the default width. Right-click a photo to remove it from a series. Use the **…** menu to group marked photos, ungroup a series, or restore automatic groups.
+
+**Series covers.** Press **S** to show one cover and a count for each other series. The cover favors your highest saved rating. Click it to open the series. You can also fold a single series from its right-click menu. The arrow keys still follow the full filtered order. In series with four or more visible photos, overlapping squares mark up to three strong candidates for comparison.
 
 **Batch ratings.** Under **… → Apply AI suggestions**, choose the current series, marked photos, or visible photos. Review the list before saving. A series or marked set can include photos hidden by filters. The app skips existing stars, locally confirmed zero ratings, rejections, photos with errors, and photos awaiting a suggestion. An imported zero rating remains eligible until you confirm it locally.
 
@@ -92,11 +124,13 @@ Each correction starts from the original EXIF timestamp and uses local camera ti
 
 ## Checking image quality
 
-The bottom bar stays visible while you review. Read sharpness, expression, exposure correction, noise, and highlight warnings on the left. The camera, shutter speed, aperture, ISO, and focal length appear on the right. The app follows the light or dark appearance of macOS.
+The bottom bar shows the measurements for the current photo. Read sharpness, expression, exposure correction, noise, and highlight warnings on the left. The camera, shutter speed, aperture, ISO, and focal length appear on the right. The app follows the light or dark appearance of macOS.
+
+Press **H** for an unobstructed view. **H** or **Escape** restores the panels. The pointer hides after repeated keyboard navigation and returns when you move it. Face ratings fade after a short pause. Move the pointer across the image to reveal them or disable fading in **Settings**. Use **… → Photo display** for face boxes, exposure, and highlight controls.
 
 ### Eyes, expression, and sharpness
 
-Press **period (.)** to open the right panel. It shows face close-ups when the app detects faces and a movable 100% crop otherwise. Press **⌘.** to open the movable crop directly. Click a face tile to inspect that area. Drag the crop or use the navigator to pan. At 100%, one image pixel corresponds to one display pixel.
+Press **period (.)** to open the right panel. It shows face close-ups when the app detects faces and a movable 100% crop otherwise. Press **⌘.** to open the movable crop directly. The panel adapts to the number and size of detected faces. Drag its edge to set a width and double-click to return to automatic sizing. Tiny faces include extra surroundings to limit enlargement. Click a face tile to inspect that area. Drag the crop or use the navigator to pan. At 100%, one image pixel corresponds to one display pixel.
 
 | Face marker | Green | Yellow | Red |
 |---|---|---|---|
@@ -152,6 +186,8 @@ Sparkle checks a signed feed hosted on GitHub and verifies the signed GitHub Rel
 Analysis and personal learning run locally on your Mac without an account. The app does not upload photos for analysis. If you sync folders through a cloud service, its settings apply to the sidecars in those folders too.
 
 **When does the app learn?** Once you have viewed at least 95% of the readable photos in the main window and analysis has finished, the model updates after a brief pause or when you leave the folder. Thumbnails and preloaded frames do not count as views. If you have made a selection, the model gives a little weight to viewed photos you left unpicked. It excludes unseen photos, errors, and shots skipped with K. Learning never assigns stars.
+
+The model reuses existing local decisions to learn combinations such as narrowed eyes with a smile or a soft subject against a distinct background. A clear focus error on every face still limits a suggestion. The app cannot reliably tell whether a creative effect was intentional.
 
 **What stays on the Mac?** Press **⌘,** for the learning report. Turning off **Personalized suggestions** shows general recommendations while the model continues to learn. Resetting the model clears local training decisions, rejections, and model measurements. The stars in your sidecars remain intact.
 

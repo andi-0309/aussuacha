@@ -22,16 +22,19 @@
 ## Your first pass
 
 1. **Open a folder** with <kbd>⌘</kbd> <kbd>O</kbd>. aussuacha includes subfolders and skips Lightroom previews.
-2. **Compare frames** with <kbd>B</kbd>. Jump to the suggested favorite in a group and back. Hold <kbd>Space</kbd> to check focus.
+2. **Hold <kbd>C</kbd>** for a read-only comparison with a strong alternative. Release to return. Hold <kbd>Space</kbd> to check focus.
 3. **Rate the photo** with <kbd>Return</kbd> to accept the suggestion or <kbd>0</kbd> through <kbd>5</kbd> to set your own rating. Use <kbd>↑</kbd> and <kbd>↓</kbd> to browse without rating.
+4. **Review your picks** with <kbd>Q</kbd>. Look for missed series, similar selections, sharper alternatives, possible blinks, and technical issues. Press <kbd>Q</kbd> again to go back.
 
 | What to look for | How it works |
 | --- | --- |
+| **Photo only** | Press <kbd>H</kbd> to hide the panels and ratings. Press it again to restore the workspace. |
 | **Faces** | The number on each face scores eye openness and expression. The arc shows sharpness. With no faces in view, you can pan a 100% crop. |
 | **Exposure** | Auto exposure meters faces or the main subject. A warning appears at ±2.0 EV. Hold <kbd>V</kbd> for the unadjusted preview. Press <kbd>J</kbd> to check highlights. Noise is measured after correction at full resolution. |
-| **Filmstrip** | Gold stars show your saved rating. A green check suggests one star. Numbers from 0 to 9 rank alternatives, with 9 closest to a pick. |
+| **Filmstrip** | Gold stars show your saved rating. A green check suggests one star. Numbers from 0 to 9 rank alternatives, with 9 closest to a pick. Press <kbd>S</kbd> to collapse other series. |
 | **Filters** | Click **1 ★** and **2 ★** to see either rating. Select multiple colors the same way, then narrow the results by camera. Click any active filter to remove it. |
-| **Personal Selection** | The app learns locally from your choices after a review. It uses no fixed quota and gives no preference to the first shot in a group. |
+| **Review views** | Switch between the first pass, the 1–3 star selection, black-and-white edits, highlights, and series without a pick. [How the views work](docs/Guide.md#review-views) |
+| **Personal Selection** | The app learns locally how expression, focus, and framing interact in the photos you choose. It uses no fixed quota and gives no preference to the first shot in a group. |
 
 **Your original photos stay intact.** aussuacha saves ratings, color labels, and capture time corrections to XMP sidecars. Return can replace an existing rating. Try the [Lightroom Classic and Bridge workflow](docs/Guide.md#xmp-and-adobe) on copies first, especially for JPEG and DNG.
 
@@ -78,7 +81,11 @@ Run `./Tools/dmg.sh` to package the app and guide and generate the checksum. The
 
 ## Testing and limitations
 
-The 1.8.1 workflow tests combine one- and two-star ratings with red and blue labels and a camera filter. They cover deselection, empty results, reset, undo, and keyboard navigation in both rating sort directions. Separate tests check custom labels, equivalent Adobe label names, and photos without a label. Counts always refer to the full folder.
+For 1.9.0 we tested review presets, filtered series covers, comparison without accidental edits, face alignment, quality thresholds, and cancellation of background checks. A separate local run rendered synthetic photos in light and dark windows from 1,000 to 1,570 points wide. It checked the return from a comparison and quality check, hidden panels, and fading face ratings. We also verified that local training decisions survive an upgrade and that reversing frame order preserves the recommendations.
+
+Face crops follow position and size, so people crossing paths can swap places. Quality warnings are prompts to look again. A smile, intentional motion blur, or an unusual composition can change what makes a frame worth keeping.
+
+The filter tests combine one- and two-star ratings with red and blue labels and a camera filter. They cover deselection, empty results, reset, undo, and keyboard navigation in both rating sort directions. Separate tests check custom labels, equivalent Adobe label names, and photos without a label. Counts always refer to the full folder.
 
 The self-tests use temporary files to check XMP conflicts, undo, local learning, subfolder scans, preloading, exposure, noise, and the link between measurements and the photo on screen. For 1.8.0 we checked backlit portraits, the ±2.0 EV boundary, cache changes after subject detection, and the noise estimate against corrected pixels. The rating bar was checked in light and dark modes at window widths starting at 1,000 points. A local integration test installed a signed update on quit in an isolated app bundle. The publisher verification tool rejected modified feeds and packages.
 
