@@ -79,6 +79,7 @@ final class Scan {
     var comparison: ComparisonPreview?
     @ObservationIgnored var comparisonKey: UInt16?
     var quality = QualityReview()
+    var reviewViewsOpen = false
     var collapseSeries: Bool {
         didSet { prefs.set(collapseSeries, forKey: "collapseSeries") }
     }
@@ -297,6 +298,7 @@ final class Scan {
         notesReady = false
         endComparison()
         beforeCheck = nil
+        reviewViewsOpen = false
         quality.stop()
         photoOnly = false
         endKeyboardReview()

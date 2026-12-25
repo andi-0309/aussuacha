@@ -148,7 +148,7 @@ struct Workspace: View {
             }
             if let shot = model.selected {
                 HStack(spacing: 0) {
-                    if model.film && !model.immersive && !model.photoOnly {
+                    if model.showsFilmstrip {
                         Filmstrip(model: model, width: filmWidth)
                             .frame(width: filmWidth)
                             .allowsHitTesting(model.comparison == nil)
@@ -159,7 +159,7 @@ struct Workspace: View {
                     GeometryReader { geo in
                         HStack(spacing: 0) {
                             Loupe(model: model, shot: shot)
-                            if model.inspector && !model.photoOnly && (!model.immersive || model.zoom == 0) {
+                            if model.showsInspector {
                                 let width = min(
                                     model.detailWidth ?? Closeups.idealWidth(for: shot, area: geo.size),
                                     geo.size.width * 0.49)
@@ -233,10 +233,12 @@ struct Workspace: View {
             }
         }
         .onChange(of: model.query) { _, _ in model.updateList() }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEnterFullScreenNotification)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEnterFullScreenNotification)) { event in
+            guard let window = event.object as? NSWindow, window === model.reviewWindow else { return }
             model.immersive = true
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { event in
+            guard let window = event.object as? NSWindow, window === model.reviewWindow else { return }
             model.immersive = false
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
@@ -354,20 +356,9 @@ struct Workspace: View {
             .frame(width: compact ? 36 : wide ? 116 : 88)
             .accessibilityLabel("Folder · \(folder)")
             .help(model.folder?.path ?? "Open folder")
-            Menu {
-                ReviewViews(model: model)
-            } label: {
-                if compact {
-                    Image(systemName: model.query.pass?.symbol ?? "line.3.horizontal.decrease.circle")
-                } else {
-                    Text(model.query.viewName).lineLimit(1).truncationMode(.tail)
-                }
-            }
-            .menuStyle(.borderlessButton)
-            .frame(width: compact ? 35 : wide ? 150 : 115)
-            .accessibilityLabel("Review views · " + model.query.viewName)
-            .help("Review views · " + model.query.viewName + " · Q for quality check")
-            SymbolButton("sidebar.left", "Filmstrip · Y", active: model.film) { model.film.toggle() }
+            ReviewViewButton(model: model, compact: compact, wide: wide)
+            SymbolButton("sidebar.left", "Filmstrip · Y", active: model.showsFilmstrip) { model.film.toggle() }
+                .disabled(model.selected == nil)
         }
     }
 
@@ -414,8 +405,10 @@ struct Workspace: View {
                 if model.zoom > 0 { Rectangle().frame(height: 2) }
             }.help(model.zoom > 0 ? "Reset to 100%" : "Zoom to subject · Space")
             Menu {
+                MenuCheck("Fit", model.zoomIs(0)) { model.zoom = 0 }
+                Divider()
                 ForEach(Session.zoomSteps, id: \.self) { step in
-                    Button("\(Int(step*100))%") {
+                    MenuCheck("\(Int(step*100))%", model.zoomIs(step)) {
                         model.preset = step
                         if model.zoom == 0 {
                             model.startZoom(auto: true, factor: step)
@@ -428,9 +421,9 @@ struct Workspace: View {
                 Image(systemName: "chevron.down").font(.system(size: 10, weight: .semibold))
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("Choose zoom level")
-            SymbolButton("sidebar.right", "Close-ups · Period", active: model.inspector) {
+            SymbolButton("sidebar.right", "Close-ups · Period", active: model.showsInspector) {
                 model.inspector.toggle()
-            }
+            }.disabled(!model.canShowInspector)
             more
         }
     }
@@ -485,18 +478,8 @@ struct Workspace: View {
     }
     var more: some View {
         Menu {
-            Toggle("Collapse series", isOn: Bindable(model).collapseSeries)
-            Toggle("Photo only", isOn: Bindable(model).photoOnly).disabled(model.selected == nil)
-            Button("Full screen") { NSApp.keyWindow?.toggleFullScreen(nil) }
-            Menu("Photo display") {
-                Toggle("Auto exposure", isOn: Bindable(model).automaticExposure)
-                Toggle("Highlight warning", isOn: Bindable(model).showClipping)
-                Divider()
-                Toggle("Face ratings", isOn: Bindable(model).faceMarks)
-                Toggle("Face boxes", isOn: Bindable(model).boxes)
-                Button("Face close-ups") { model.toggleFaces() }.disabled(model.selected?.hasFaces != true)
-                Button("Pan view") { model.toggleSidePan() }.disabled(model.selected == nil)
-            }
+            WorkspaceMenuItems(model: model)
+            Menu("Photo display") { PhotoMenuItems(model: model) }
             Button("Sync camera clock…") { model.panel = .clock }.disabled(model.selected == nil)
             Divider()
             Menu("Apply AI suggestions") {
@@ -526,7 +509,7 @@ struct Workspace: View {
                 model.updateList()
             }
             Divider()
-            Toggle("Auto-advance after rating", isOn: Bindable(model).autoAdvance)
+            MenuCheck("Auto-advance after rating", model.autoAdvance) { model.autoAdvance.toggle() }
             Button("Personal Selection and Settings…") { model.panel = .model }
             Button("Keyboard shortcuts and help…") { model.panel = .guide }
         } label: {

@@ -107,25 +107,21 @@ struct AussuachaApp: App {
             }
             CommandMenu("Review") {
                 Menu("Review views") { ReviewViews(model: model) }.disabled(model.folder == nil)
-                Toggle("Collapse series", isOn: $model.collapseSeries)
-                Toggle("Photo only", isOn: $model.photoOnly).disabled(model.selected == nil)
+                WorkspaceMenuItems(model: model)
                 Divider()
-                Button("Fit") { model.zoom = 0 }
-                Button("Zoom to subject at 100%") { model.startZoom(auto: true, factor: 1) }
-                if model.selected?.hasFaces == true {
-                    Button("Faces") { model.toggleFaces() }
-                }
-                Button("Pan view") { model.toggleSidePan() }
-                Toggle("Auto exposure", isOn: $model.automaticExposure)
-                Toggle("Highlight warning", isOn: $model.showClipping)
-                Button("Filmstrip") { model.film.toggle() }
+                MenuCheck("Fit", model.zoomIs(0)) { model.zoom = 0 }.disabled(model.selected == nil)
+                MenuCheck("Zoom to subject at 100%", model.zoomIs(1)) {
+                    model.startZoom(auto: true, factor: 1)
+                }.disabled(model.selected == nil)
+                PhotoMenuItems(model: model)
+                Divider()
                 Button("Compare with series favorite") { model.compareFavorite() }
                     .keyboardShortcut("b", modifiers: [])
                     .help("Press B to switch to the series favorite and back. Return applies the suggestion to the displayed photo only.")
                     .disabled(model.selected == nil || model.busy || model.panel != nil)
                 Divider()
                 Button("Sync camera clock…") { model.panel = .clock }.disabled(model.selected == nil)
-                Toggle("Auto-advance after rating", isOn: $model.autoAdvance)
+                MenuCheck("Auto-advance after rating", model.autoAdvance) { model.autoAdvance.toggle() }
                 Button("Accept AI suggestion") { model.rate() }
                 Button("Reject AI suggestion") { model.rate(reject: true) }
                 Button("Skip") { model.skip() }
@@ -189,7 +185,7 @@ extension Session {
                 }
                 return e
             }
-            guard let self, self.folder != nil, self.panel == nil,
+            guard let self, self.folder != nil, self.panel == nil, !self.reviewViewsOpen,
                 NSApp.modalWindow == nil, let window = e.window ?? NSApp.keyWindow, window.isKeyWindow, window === self.reviewWindow,
                 window.attachedSheet == nil, window.sheetParent == nil,
                 !(window.firstResponder is NSTextView)

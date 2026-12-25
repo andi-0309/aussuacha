@@ -17,6 +17,22 @@ func runReviewPassTests(_ directory: URL) throws {
         try check(query.pass == nil, "A custom filter was mistaken for a preset")
     }
 
+    try check(ReviewPass.presets + ReviewPass.issues == ReviewPass.allCases, "An unexplained review view")
+    for item in ReviewPass.allCases {
+        var query = Query()
+        query.use(item)
+        try check(query.activePass == item && query.viewHelp.contains(item.purpose), "Incorrect view help")
+        query.camera = "A"
+        query.colors = [.slot(0)]
+        if item == .first {
+            try check(query.activePass == nil && query.viewName == "Custom filters", "Custom filter shown as all photos")
+        } else {
+            if item.scope != .all { query.toggleStar(2) }
+            try check(query.activePass == item && query.viewHelp.contains("Additional filters"),
+                      "Narrowing results lost the menu checkmark")
+        }
+    }
+
     let suite = "de.aussuacha.review." + UUID().uuidString
     let prefs = UserDefaults(suiteName: suite)!
     let session = Session(paths: Paths(support: directory.appending(path: "Support"),
@@ -89,6 +105,10 @@ func runReviewPassTests(_ directory: URL) throws {
     let previous = session.query
     session.toggleCheck()
     try check(session.query.review == .quality && session.query.stars.isEmpty, "Check only looked at filtered picks")
+    for issue in ReviewPass.issues {
+        session.show(issue)
+        try check(session.query.activePass == issue && session.query.isCheck, "Wrong issue checkmark")
+    }
     session.selected = nil
     session.toggleCheck()
     try check(session.query == previous && session.selected === soft, "Leaving the check lost the starting view")

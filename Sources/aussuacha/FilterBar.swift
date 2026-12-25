@@ -174,15 +174,13 @@ struct FilterBar: View {
             .background(Color.control, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
             if !counts.other.isEmpty || !custom.isEmpty {
                 Menu {
-                    Button("All colors") { model.query.colors.removeAll() }
+                    MenuCheck("All colors", current.isEmpty) { model.query.colors.removeAll() }
                     Divider()
                     // Keep the last selected label removable after a rescan or edit.
                     ForEach(Set(counts.other.keys).union(custom).sorted(), id: \.self) { name in
-                        Button {
+                        let text = "\(name)  (\(counts.other[name, default: 0]))"
+                        MenuCheck(text, current.contains(.custom(name))) {
                             model.query.toggleColor(.custom(name))
-                        } label: {
-                            let text = "\(name)  (\(counts.other[name, default: 0]))"
-                            if current.contains(.custom(name)) { Label(text, systemImage: "checkmark") } else { Text(text) }
                         }
                     }
                 } label: {

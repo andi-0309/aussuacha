@@ -157,9 +157,19 @@ func runZoomTests(_ directory: URL) throws {
     let analysis = Analysis(regions: regions, score: 1, features: [], hints: [], uncertain: false)
     let shot = Shot(Record(source: source, info: info, xmp: XMPState(), analysis: analysis, issue: nil))
     test.selected = shot
+    try check(test.showsFilmstrip && test.showsFacePanel && !test.showsPanPanel && test.zoomIs(0),
+              "Initial display checks")
+    test.photoOnly = true
+    try check(!test.showsFilmstrip && !test.showsInspector && !test.showsFacePanel,
+              "Hidden panels still appear checked")
+    test.photoOnly = false
+    test.immersive = true
+    try check(!test.showsFilmstrip && test.showsFacePanel, "Full-screen display checks")
     test.pressSpace(2)
     test.releaseSpace(2.1)
     try check(test.zoom == 1 && test.regionIndex == 1, "Main face")
+    try check(!test.showsInspector && test.zoomIs(1) && !test.zoomIs(0), "Actual size in full screen")
+    test.immersive = false
     test.stepZoom(1)
     test.focus(test.regionIndex + 1)
     try check(test.zoom == 1.5 && test.regionIndex == 0, "Switch faces at a fixed zoom level")
@@ -169,6 +179,7 @@ func runZoomTests(_ directory: URL) throws {
     try check(test.zoom == 0, "Hold to zoom")
     let point = CGPoint(x: 0.81, y: 0.24)
     test.openDetail(at: point)
+    try check(!test.showsFacePanel && test.showsPanPanel, "Manual crop must check Pan view")
     test.toggleZoom(auto: false)
     try check(test.sideCenter == point && test.center == CGPoint(x: 0.5, y: 0.5), "Independent crops")
     test.manual = point
@@ -180,6 +191,7 @@ func runZoomTests(_ directory: URL) throws {
     test.selected = next
     test.focusAfterSelection(next)
     try check(test.sideCenter == CGPoint(x: 0.5, y: 0.5), "Analysis pending")
+    try check(test.showsPanPanel && !test.showsFacePanel, "Pending analysis must check Pan view")
     var object = regions[0]
     object.face = false
     var background = object
@@ -209,6 +221,7 @@ func runZoomTests(_ directory: URL) throws {
     next.analysis = analysis
     test.focusAfterAnalysis(next)
     try check(test.sideCenter == nil, "Delayed face detection without an eye score")
+    try check(test.showsFacePanel && !test.showsPanPanel, "Face detection must update checkmarks")
     test.openDetail(at: point)
     test.focusAfterAnalysis(next)
     try check(test.sideCenter == point, "Manual crop overwritten")
