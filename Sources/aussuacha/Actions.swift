@@ -220,6 +220,11 @@ extension Session {
                 } else {
                     batch = edits.isEmpty ? nil : try self.store.apply(edits)
                 }
+                var stamps = [URL: String]()
+                if let batch {
+                    for (url, state) in batch.states { stamps[url] = state.verifiedRevision(url) }
+                }
+                let revisions = stamps
                 DispatchQueue.main.async {
                     self.writeVersion &+= 1
                     let change = ChangeSet(
@@ -235,7 +240,11 @@ extension Session {
                     }
                     for c in choices {
                         let s = c.shot
-                        if let updated = batch?.states[s.source.sidecar] { s.xmp = updated }
+                        if let updated = batch?.states[s.source.sidecar] {
+                            s.xmp = updated
+                            s.sidecarRevision = revisions[s.source.sidecar]
+                            self.index(s)
+                        }
                         if c.decision != nil {
                             if let before = prior?.previous[s.id] {
                                 s.decision = before.mark
@@ -254,6 +263,7 @@ extension Session {
                             self.setConfirmedZero(s, prior?.previousZeros.contains(s.id) ?? (c.edit?.rating == 0))
                         }
                     }
+                    self.scheduleIndexWrite()
                     self.persist(now: true)
                     self.busy = false
                     self.scheduleLearning()
@@ -341,7 +351,7 @@ extension Session {
                 try self.paths.ensure()
                 DispatchQueue.main.async {
                     self.busy = false
-                    if let old { self.open(old, restoring: id) }
+                    if let old { self.open(old, restoring: id, rebuildIndex: true) }
                     self.notify("Cache cleared · Learned preferences kept")
                 }
             } catch {

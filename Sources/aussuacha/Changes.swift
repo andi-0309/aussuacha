@@ -3,22 +3,25 @@ import Foundation
 // Only immutable state crosses from the gallery to the directory reader.
 private struct FileSnapshot {
     let source: Source
-    let xmp: XMPState
+    let row: GalleryRow
     let issue: String?
     let failed: Bool
 
     init(_ shot: Shot) {
         source = shot.source
-        xmp = shot.xmp
+        row = GalleryRow(shot)
         issue = shot.issue
         failed = shot.unreadable
     }
 
     func matches(_ item: Source) -> Bool {
         guard item.sidecar == source.sidecar, item.issue == source.issue else { return false }
+        if let revision = row.revision, issue == nil {
+            return XMPState.revision(item.sidecar) == revision
+        }
         do {
             let state = try XMPState.read(item.sidecar)
-            return state == xmp && issue == item.issue
+            return state == row.state && issue == item.issue
         } catch {
             return issue == error.localizedDescription
         }
@@ -65,7 +68,7 @@ extension Session {
                         if let old = before[file.id], !old.failed, old.matches(file) {
                             update.unchanged.insert(file.id)
                         } else {
-                            update.arrivals.append(self.cache.record(file))
+                            update.arrivals.append(self.cache.record(file, indexed: before[file.id]?.row))
                         }
                     }
                 }
@@ -121,7 +124,9 @@ extension Session {
                 analyzed = shots.reduce(0) { $0 + (($1.analysis != nil || $1.unreadable) ? 1 : 0) }
                 failed = shots.filter(\.unreadable).count
             }
+            if update.skipped.isEmpty { forget(Set(replaced.map(\.name))) }
             appendRecords(update.arrivals)
+            flushIndex()
             total = shots.count
             marked.formIntersection(shots.map(\.id))
             skippedPaths = update.skipped

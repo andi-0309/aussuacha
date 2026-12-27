@@ -125,6 +125,9 @@ struct Source: Identifiable {
                     skipped(directory)
                     return
                 }
+                // Foundation may enumerate /var as /private/var. Preserve
+                // the same root spelling for IDs, relative paths and XMP.
+                let normalize = entries.first.map { $0.deletingLastPathComponent().path != directory.path } ?? false
                 var files: [URL] = []
                 for entry in entries {
                     if cancelled() { throw CancellationError() }
@@ -135,17 +138,19 @@ struct Source: Identifiable {
                             guard flags.isSymbolicLink != true,
                                 try entry.resourceValues(forKeys: [.isPackageKey]).isPackage != true
                             else { continue }
-                            pending.append(entry)
+                            pending.append(normalize ? entry.standardizedFileURL : entry)
                         } else if flags.isSymbolicLink != true || entry.pathExtension.lowercased() == "xmp" {
                             // Linked sidecars must remain visible to the reader, which rejects them.
                             // The root is already standardized. Keep the directory entry
                             // so the version check can use the prefetched file attributes.
-                            files.append(entry)
+                            files.append(normalize ? entry.standardizedFileURL : entry)
                         }
                     } catch {
                         skipped(entry)
                         // Never treat an unreadable sidecar as absent.
-                        if entry.pathExtension.lowercased() == "xmp" { files.append(entry) }
+                        if entry.pathExtension.lowercased() == "xmp" {
+                            files.append(normalize ? entry.standardizedFileURL : entry)
+                        }
                     }
                 }
                 result.append(contentsOf: sources(in: files, root: root))
@@ -213,6 +218,8 @@ struct Record {
     let xmp: XMPState
     let analysis: Analysis?
     let issue: String?
+    var sidecarRevision: String? = nil
+    var indexHit = false
 }
 
 @Observable final class Shot: Identifiable {
@@ -222,6 +229,7 @@ struct Record {
     let info: CameraInfo
     let camera: String
     var xmp: XMPState
+    @ObservationIgnored var sidecarRevision: String?
     let issue: String?
     var analysis: Analysis?
     @ObservationIgnored var distances: [String: Double] = [:]
@@ -247,6 +255,7 @@ struct Record {
         let model = record.info.model.isEmpty ? "Unknown camera" : record.info.model
         camera = model + (record.info.serial.map { " · \($0)" } ?? "")
         xmp = record.xmp
+        sidecarRevision = record.sidecarRevision
         analysis = record.analysis
         issue = record.issue
         series = source.id
@@ -297,15 +306,24 @@ final class PictureCache {
         previewQueue.qualityOfService = .userInitiated
         detailQueue.qualityOfService = .userInitiated
     }
-    func record(_ source: Source) -> Record {
+    func record(_ source: Source, indexed: GalleryRow? = nil) -> Record {
+        // Re-evaluate the XMP pairing on every listing, independently of
+        // the photo. A new RAW can change the matching rules for a JPEG.
+        let saved = indexed?.stamp == source.stamp ? indexed : nil
+        let revision = XMPState.revision(source.sidecar)
+        if let saved, let revision, revision == saved.revision, source.issue == nil,
+           source.sidecar.lastPathComponent == saved.sidecar, saved.analysis != nil {
+            return Record(source: source, info: saved.info, xmp: saved.state, analysis: saved.analysis,
+                          issue: nil, sidecarRevision: revision, indexHit: true)
+        }
         let info: CameraInfo =
-            read(source.id + ".meta")
+            saved?.info ?? read(source.id + ".meta")
             ?? {
                 let m = Imaging.metadata(source.url)
                 save(m, source.id + ".meta")
                 return m
             }()
-        var analysis: Analysis? = read(source.id + analysisSuffix)
+        var analysis: Analysis? = saved?.analysis ?? read(source.id + analysisSuffix)
         // Earlier non-portrait records only describe the sharpest zoom detail.
         // Re-run those analyses once so old folders meter the whole subject too.
         if analysis?.regions.contains(where: { !$0.face && $0.meteringRect == nil }) == true {
@@ -314,7 +332,9 @@ final class PictureCache {
         analysis?.translateLegacyHints()
         do {
             let state = try XMPState.read(source.sidecar)
-            return Record(source: source, info: info, xmp: state, analysis: analysis, issue: source.issue)
+            let stable = revision == XMPState.revision(source.sidecar) ? revision : nil
+            return Record(source: source, info: info, xmp: state, analysis: analysis,
+                          issue: source.issue, sidecarRevision: stable)
         } catch {
             return Record(
                 source: source, info: info, xmp: XMPState(), analysis: analysis, issue: error.localizedDescription

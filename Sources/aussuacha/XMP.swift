@@ -2,12 +2,32 @@ import CryptoKit
 import Darwin
 import Foundation
 
-struct XMPState: Equatable {
+struct XMPState: Equatable, Codable {
     fileprivate(set) var rating: Int?
     fileprivate(set) var label: String?
     fileprivate(set) var date: Date?
     // Keep only a fingerprint in the gallery, never a copy of every develop preset.
     fileprivate var digest: Data?
+
+    // A changed inode or status time also catches editors that restore
+    // the modification date. Unsafe sidecars must go through Sidecar.bytes.
+    static func revision(_ url: URL) -> String? {
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else { return errno == ENOENT ? "missing" : nil }
+        guard info.st_mode & S_IFMT == S_IFREG, info.st_nlink == 1,
+              info.st_size <= 64 * 1024 * 1024, access(url.path, R_OK) == 0 else { return nil }
+        let m = info.st_mtimespec, c = info.st_ctimespec
+        return "\(info.st_ino):\(info.st_size):\(m.tv_sec):\(m.tv_nsec):\(c.tv_sec):\(c.tv_nsec)"
+    }
+
+    /// Never associate the result of our edit with a later writer's timestamp.
+    func verifiedRevision(_ url: URL) -> String? {
+        guard let before = Self.revision(url) else { return nil }
+        do {
+            let hash = try Sidecar.bytes(at: url).map { Data(SHA256.hash(data: $0)) }
+            return hash == digest && Self.revision(url) == before ? before : nil
+        } catch { return nil }
+    }
 
     static func read(_ url: URL) throws -> XMPState {
         guard let bytes = try Sidecar.bytes(at: url) else { return XMPState() }
@@ -420,6 +440,7 @@ private struct Change: Codable {
                     throw Sidecar(url, "Could not preserve file attributes.")
                 }
             }
+            if before == nil { ProjectAccess.inheritGroup(fd, in: url.deletingLastPathComponent()) }
             try handle.synchronize()
             try handle.close()
             guard renamex_np(temp.path, url.path, before == nil ? exclusive : swap) == 0 else {

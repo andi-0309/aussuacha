@@ -213,7 +213,7 @@ struct Workspace: View {
                 ContentUnavailableView {
                     Label(
                         model.scanning
-                            ? "Reading folder…"
+                            ? "Checking folder…"
                             : model.quality.remaining > 0 ? "Checking selected photos…"
                             : model.query.active ? "No matches" : "No supported photos",
                         systemImage: "photo.on.rectangle")
@@ -433,10 +433,15 @@ struct Workspace: View {
                 ProgressView(value: Double(model.analyzed), total: Double(max(1, model.total))).frame(width: 58)
                 Text(
                     model.scanning
-                        ? "Loaded \(model.shots.count)/\(model.total)"
+                        ? (model.total == 0 ? "Checking folder…" : "Checked \(model.shots.count)/\(model.total)")
                         : "Analyzing \(model.analyzed)/\(model.total)")
             } else {
                 Text(model.total == 1 ? "1 photo" : "\(model.total) photos")
+                    .help(model.indexHelp)
+                if model.indexUnavailable {
+                    Image(systemName: "externaldrive.badge.exclamationmark")
+                        .foregroundStyle(.orange).help(model.indexHelp).accessibilityLabel(model.indexHelp)
+                }
             }
             if model.needsReload && !model.reloading {
                 Button("Reload changes ⌘R") { model.rescan() }.foregroundStyle(Color.appBlue)
@@ -464,7 +469,7 @@ struct Workspace: View {
             } else if model.comparison != nil {
                 Text("Read-only comparison")
             } else if model.reloading {
-                Text("Checking for new photos…").foregroundStyle(Color.primary)
+                Text("Checking for changes…").foregroundStyle(Color.primary)
             } else if !model.message.isEmpty {
                 Text(model.message).foregroundStyle(Color.primary)
             } else if let s = model.selected {

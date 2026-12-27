@@ -1,4 +1,5 @@
 .build/
+.aussuacha/
 .DS_Store
 .swiftpm/
 DerivedData/

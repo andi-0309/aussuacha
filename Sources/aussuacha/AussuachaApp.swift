@@ -12,7 +12,8 @@ import SwiftUI
                 for (title, test) in [
                     ("XMP", runXMPTests), ("Learning model", runLearningTests),
                     ("Image analysis", runImagingTests), ("Review", runWorkflowTests),
-                    ("Subfolders", runFolderTests), ("Detail view", runDetailTests),
+                    ("Subfolders", runFolderTests), ("Gallery index", runGalleryIndexTests),
+                    ("Detail view", runDetailTests),
                     ("Rating indicators", runSignalTests), ("Face score", runFaceRatingTests),
                     ("Face overlay", runOverlayTests), ("Filmstrip", runFilmstripTests),
                     ("Compare", runComparisonTests), ("Review views", runReviewPassTests),
@@ -45,6 +46,7 @@ final class Delegate: NSObject, NSApplicationDelegate {
                 return .terminateCancel
             }
             m.finishLearning()
+            m.finishIndex()
             m.persist(now: true)
             m.io.sync {}
         }

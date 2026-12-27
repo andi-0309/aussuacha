@@ -63,6 +63,7 @@ final class Scan {
     let cache: PictureCache
     let learner: Learner
     let store: XMPStore
+    let indexQueue = DispatchQueue(label: "de.aussuacha.gallery", qos: .utility)
     let io = DispatchQueue(label: "de.aussuacha.changes", qos: .userInitiated)
     let prefs: UserDefaults
     var recent: [String]
@@ -172,6 +173,10 @@ final class Scan {
     var failed = 0
     var filterCounts = FilterCounts()
     var skippedPaths = Set<String>()
+    var restoredRecords = 0
+    var indexUnavailable = false
+    @ObservationIgnored var indexChanges = IndexChanges()
+    @ObservationIgnored var indexWork: DispatchWorkItem?
 
     func setConfirmedZero(_ shot: Shot, _ confirmed: Bool) {
         shot.confirmedZero = confirmed && shot.xmp.rating == 0
@@ -294,6 +299,9 @@ final class Scan {
     func stop() {
         guard !busy else { return }
         finishLearning()
+        finishIndex()
+        restoredRecords = 0
+        indexUnavailable = false
         persist(now: true)
         notesReady = false
         endComparison()
@@ -348,7 +356,7 @@ final class Scan {
         momentary = false
         message = ""
     }
-    func open(_ input: URL, restoring id: String? = nil, selecting picture: URL? = nil) {
+    func open(_ input: URL, restoring id: String? = nil, selecting picture: URL? = nil, rebuildIndex: Bool = false) {
         guard !busy else { return }
         stop()
         let url = input.standardizedFileURL.resolvingSymlinksInPath()
@@ -370,6 +378,14 @@ final class Scan {
                 let sources = try Source.list(
                     url, skipped: { skipped.insert($0.path) }, cancelled: { op.isCancelled })
                 let unreadable = skipped
+                if op.isCancelled { return }
+                // Validate the actual folder first. Cached paths never determine
+                // which photos exist or which sidecars are safe to edit.
+                var rows = (try? GalleryDatabase(GalleryDatabase.location(url), create: false)
+                    .payloads(cancelled: { op.isCancelled })) ?? [:]
+                if op.isCancelled { return }
+                let warm = !rebuildIndex && !rows.isEmpty
+                let emptyRemovals = sources.isEmpty && unreadable.isEmpty ? Set(rows.keys) : []
                 // Only select a file returned by this scan. This also handles
                 // duplicate filenames in separate camera subfolders.
                 let requestedID = picture.flatMap { target -> String? in
@@ -391,24 +407,40 @@ final class Scan {
                     self.recent = Array(([url.path] + self.recent.filter { $0 != url.path }).prefix(10))
                     self.prefs.set(self.recent, forKey: "recent")
                     if sources.isEmpty {
+                        self.forget(emptyRemovals)
+                        self.flushIndex()
                         self.scanning = false
                         self.scheduleCheck()
                     }
                 }
+                let firstCount = warm && sources.count > 256 ? 32 : 0
+                var decoded = ArraySlice<GalleryRow?>()
                 var buffer = [Record]()
                 var start = Date()
                 for (i, s) in sources.enumerated() {
                     if op.isCancelled { return }
-                    buffer.append(autoreleasepool { self.cache.record(s) })
-                    if Date().timeIntervalSince(start) >= 0.2 || buffer.count >= 512
-                        || i + 1 == sources.count
-                    {
+                    if warm && decoded.isEmpty {
+                        let count = i == 0 && firstCount > 0 ? firstCount : 512
+                        let payloads = sources[i...].prefix(count).map { rows.removeValue(forKey: $0.relativeName) }
+                        decoded = GalleryRow.decodeBatch(payloads, cancelled: { op.isCancelled })[...]
+                        if op.isCancelled { return }
+                    }
+                    if rebuildIndex { rows.removeValue(forKey: s.relativeName) }
+                    let saved = warm ? decoded.removeFirst() : nil
+                    buffer.append(autoreleasepool { self.cache.record(s, indexed: saved) })
+                    // Make the first filmstrip available while we decode the
+                    // remaining index rows, without regrouping every few shots.
+                    let firstWindow = i + 1 == firstCount
+                    let last = i + 1 == sources.count
+                    if firstWindow || last || Date().timeIntervalSince(start) >= 0.2 || (!warm && buffer.count >= 512) {
                         let batch = buffer
+                        let removed = last && unreadable.isEmpty ? Set(rows.keys) : []
                         buffer.removeAll(keepingCapacity: true)
                         start = Date()
                         DispatchQueue.main.async {
                             guard run === self.scan else { return }
-                            self.add(batch, last: i + 1 == sources.count)
+                            self.forget(removed)
+                            self.add(batch, last: last)
                         }
                     }
                 }
@@ -450,6 +482,7 @@ final class Scan {
     func appendRecords(_ records: [Record]) {
         for record in records {
             let item = makeShot(record)
+            if !record.indexHit { index(item) }
             shots.append(item)
             if item.analysis == nil {
                 schedule(item)
@@ -461,7 +494,9 @@ final class Scan {
     }
 
     func add(_ records: [Record], last: Bool) {
+        restoredRecords += records.lazy.filter(\.indexHit).count
         appendRecords(records)
+        if last { flushIndex() } else { scheduleIndexWrite() }
         if last {
             if importingLegacy {
                 importingLegacy = false
@@ -494,6 +529,10 @@ final class Scan {
                 guard let run, run === self.scan, let s, let op, run.jobs[s.id] === op else { return }
                 run.jobs.removeValue(forKey: s.id)
                 s.analysis = a
+                if a != nil {
+                    self.index(s)
+                    if run.jobs.isEmpty { self.flushIndex() } else { self.scheduleIndexWrite() }
+                }
                 if s === self.selected { self.focusAfterAnalysis(s) }
                 s.unreadable = a == nil
                 self.analyzed += 1
