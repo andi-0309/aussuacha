@@ -40,7 +40,7 @@
 
 ## Shared galleries
 
-Open the same top-level folder on each Mac. aussuacha saves a reusable index in `.aussuacha/gallery.sqlite`, including photos in subfolders. On the next visit it checks for changes and reuses existing analysis. Hover over the photo count to see how many photos were restored.
+Open the same top-level folder on each Mac. You’ll see an **aussuacha** folder in Finder. Its `gallery.sqlite` database covers the whole shoot, including subfolders. On the next visit it checks for changes and reuses existing analysis. Hover over the photo count to see how many photos were restored.
 
 Everyone shares one rating and color label per photo through XMP. Press **⌘R** to bring in edits from another reviewer. Your viewing history and personal model stay on your Mac. [Read about permissions, conflicts, and synced folders](docs/Guide.md#shared-galleries).
 
@@ -86,6 +86,8 @@ open .build/aussuacha.app
 Run `./Tools/dmg.sh` to package the app and guide and generate the checksum. The [macOS workflow](.github/workflows/macos.yml) checks changes and publishes tagged releases after testing.
 
 ## Testing and limitations
+
+For 1.10.1 we tested the move from a hidden project folder to a visible one. The database contents and modification time stayed unchanged. Tests also cover an existing destination, symbolic links, unrelated files and damaged databases.
 
 For 1.10.0, reopening 1,085 synthetic JPEGs with XMP in 18 local subfolders took **0.36 s** until all suggestions were ready, down from 1.17 s in 1.9.1. The first selection was available in 66 ms. These are medians of five warm runs with existing analysis, excluding app launch and drawing. After one external edit, the index restored 1,084 unchanged entries. Network performance depends on the server.
 

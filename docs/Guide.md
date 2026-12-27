@@ -115,15 +115,17 @@ Two and three stars help you plan edits and delivery. You still choose how to pr
 
 ### Shared galleries
 
-1. **Open the same folder on each Mac.** The first review creates a hidden `.aussuacha/gallery.sqlite` file in the folder you opened. It covers photos in all supported subfolders. Opening a subfolder directly starts a separate index for that subfolder. Press **⌘⇧.** in Finder to show hidden files.
+1. **Open the same folder on each Mac.** The app creates a visible **aussuacha** folder inside the folder you opened. Its `gallery.sqlite` database covers photos in all supported subfolders. Opening a subfolder directly starts a separate index for that subfolder.
 2. **Share the photos and their XMP files.** Each photo has one shared star rating, color label and capture time correction. Divide the shoot by camera or series if you work at the same time. Each Mac keeps its own viewing history, manual groups, undo history and personal model. Suggestions can differ between reviewers.
 3. **Press ⌘R to refresh.** While you work, the app checks for changes about every 20 seconds and offers **Reload changes**. If another reviewer has edited a sidecar since you opened it, the app checks for a conflict before saving. Reload and review their change before trying again.
 
-**Storage.** Everyone needs access to the project folder, the hidden index and the sidecars. Concurrent work requires shared storage with reliable file locking and atomic file replacement. With cloud-synced copies, take turns and wait for sync to finish before switching Macs. A sync service can create conflicting copies. If the index is unavailable, the app can still use its local cache. Read-only folders allow viewing. Saving ratings requires write access.
+**Storage.** Everyone needs access to the project folder, the **aussuacha** folder and the sidecars. Concurrent work requires shared storage with reliable file locking and atomic file replacement. With cloud-synced copies, take turns and wait for sync to finish before switching Macs. A sync service can create conflicting copies. If the index is unavailable, the app can still use its local cache. Read-only folders allow viewing. Saving ratings requires write access.
 
 **Reopening.** The app checks relative file names, photo sizes, modification times and sidecar changes. It reuses measurements for unchanged photos and processes new or changed files. Hover over the photo count for the number restored. A replacement photo with the same size and modification time can escape detection. Choose **Settings → Clear cache** with the gallery open to rebuild its analysis.
 
-**Moving a gallery.** Copy the entire project folder, including its hidden index and XMP files. The index can be rebuilt from the photos and sidecars. Always keep the sidecars with your originals.
+**Upgrading from 1.10.0.** The app renames the old hidden `.aussuacha` folder when it contains only the project index and the visible folder is available. If both folders exist, the visible one takes priority. The app leaves unrelated files in place.
+
+**Moving a gallery.** Copy the entire project folder, including the **aussuacha** folder and XMP files. The index can be rebuilt from the photos and sidecars. Always keep the sidecars with your originals.
 
 ### Syncing camera clocks
 
@@ -209,7 +211,7 @@ The model reuses existing local decisions to learn combinations such as narrowed
 | Location | Contents |
 |---|---|
 | Alongside your photos | XMP sidecars with the saved edits |
-| `.aussuacha/gallery.sqlite` inside the opened folder | Shared, rebuildable photo index |
+| `aussuacha/gallery.sqlite` inside the opened folder | Shared, rebuildable photo index |
 | `~/Library/Application Support/Lichtwahl` | Local decisions, learning data, series corrections, and a journal for recovering interrupted writes |
 | `~/Library/Caches/de.lichtwahl.local/v2` | Image previews and analysis data |
 
