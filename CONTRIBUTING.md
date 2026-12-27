@@ -9,6 +9,7 @@ The Swift sources are in `Sources/aussuacha/`.
 - `AussuachaApp.swift` defines the entry point and keyboard shortcuts. `Session.swift` and `Actions.swift` coordinate review, selection, and undo.
 - `Viewer.swift`, `Workspace.swift`, and `PhotoNotes.swift` connect the active photo to the rating bar. During rapid navigation, every measurement must belong to the photo on screen.
 - `Imaging.swift`, `FaceDetection.swift`, and `EyeSharpness.swift` measure image features locally. `Learning.swift` and `AutomaticLearning.swift` handle personalized suggestions.
+- `GalleryDatabase.swift` stores the shared folder index. `GalleryIndex.swift` batches updates and `Changes.swift` checks for edits from other reviewers. Resolve paths from a fresh directory listing and keep XMP authoritative.
 - Route all sidecar changes through `XMPStore`. Treat original images as read-only and use temporary copies for testing.
 
 ## Before opening a pull request

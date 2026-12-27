@@ -38,6 +38,12 @@
 
 **Your original photos stay intact.** aussuacha saves ratings, color labels, and capture time corrections to XMP sidecars. Return can replace an existing rating. Try the [Lightroom Classic and Bridge workflow](docs/Guide.md#xmp-and-adobe) on copies first, especially for JPEG and DNG.
 
+## Shared galleries
+
+Open the same top-level folder on each Mac. aussuacha saves a reusable index in `.aussuacha/gallery.sqlite`, including photos in subfolders. On the next visit it checks for changes and reuses existing analysis. Hover over the photo count to see how many photos were restored.
+
+Everyone shares one rating and color label per photo through XMP. Press **⌘R** to bring in edits from another reviewer. Your viewing history and personal model stay on your Mac. [Read about permissions, conflicts, and synced folders](docs/Guide.md#shared-galleries).
+
 ## Installation
 
 You'll need a Mac with **Apple silicon** running **macOS 14 or later**. The app is in English and follows your system's light or dark appearance.
@@ -80,6 +86,10 @@ open .build/aussuacha.app
 Run `./Tools/dmg.sh` to package the app and guide and generate the checksum. The [macOS workflow](.github/workflows/macos.yml) checks changes and publishes tagged releases after testing.
 
 ## Testing and limitations
+
+For 1.10.0, reopening 1,085 synthetic JPEGs with XMP in 18 local subfolders took **0.36 s** until all suggestions were ready, down from 1.17 s in 1.9.1. The first selection was available in 66 ms. These are medians of five warm runs with existing analysis, excluding app launch and drawing. After one external edit, the index restored 1,084 unchanged entries. Network performance depends on the server.
+
+Temporary galleries covered folder moves, duplicate names, interrupted reads, damaged indexes, access permissions and XMP changes. Two independent sessions on one Mac tested concurrent edits to different photos, stale edits to the same photo and undo. We have not tested concurrent use across two Macs on a NAS.
 
 In 1.9.1 the single red overlay estimates highlight risk from a separate −2 EV RAW rendering. An independent local comparison with sensor samples from 12 Nikon NEFs found broad saturation in two frames. The overlay flagged those two and stayed clear on the other ten. This small check covers one workflow. The app uses the macOS RAW decoder, and other cameras and editing software may recover different amounts of detail.
 

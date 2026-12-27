@@ -1,6 +1,6 @@
 # aussuacha · User guide
 
-[Project page](https://github.com/andi-0309/aussuacha) · [Keyboard shortcuts](#keyboard-shortcuts) · [Checking image quality](#checking-image-quality) · [XMP and Adobe](#xmp-and-adobe) · [Privacy](#privacy)
+[Project page](https://github.com/andi-0309/aussuacha) · [Keyboard shortcuts](#keyboard-shortcuts) · [Shared galleries](#shared-galleries) · [Checking image quality](#checking-image-quality) · [XMP and Adobe](#xmp-and-adobe) · [Privacy](#privacy)
 
 ## Your first pass
 
@@ -113,6 +113,18 @@ Two and three stars help you plan edits and delivery. You still choose how to pr
 
 **Batch ratings.** Under **… → Apply AI suggestions**, choose the current series, marked photos, or visible photos. Review the list before saving. A series or marked set can include photos hidden by filters. The app skips existing stars, locally confirmed zero ratings, rejections, photos with errors, and photos awaiting a suggestion. An imported zero rating remains eligible until you confirm it locally.
 
+### Shared galleries
+
+1. **Open the same folder on each Mac.** The first review creates a hidden `.aussuacha/gallery.sqlite` file in the folder you opened. It covers photos in all supported subfolders. Opening a subfolder directly starts a separate index for that subfolder. Press **⌘⇧.** in Finder to show hidden files.
+2. **Share the photos and their XMP files.** Each photo has one shared star rating, color label and capture time correction. Divide the shoot by camera or series if you work at the same time. Each Mac keeps its own viewing history, manual groups, undo history and personal model. Suggestions can differ between reviewers.
+3. **Press ⌘R to refresh.** While you work, the app checks for changes about every 20 seconds and offers **Reload changes**. If another reviewer has edited a sidecar since you opened it, the app checks for a conflict before saving. Reload and review their change before trying again.
+
+**Storage.** Everyone needs access to the project folder, the hidden index and the sidecars. Concurrent work requires shared storage with reliable file locking and atomic file replacement. With cloud-synced copies, take turns and wait for sync to finish before switching Macs. A sync service can create conflicting copies. If the index is unavailable, the app can still use its local cache. Read-only folders allow viewing. Saving ratings requires write access.
+
+**Reopening.** The app checks relative file names, photo sizes, modification times and sidecar changes. It reuses measurements for unchanged photos and processes new or changed files. Hover over the photo count for the number restored. A replacement photo with the same size and modification time can escape detection. Choose **Settings → Clear cache** with the gallery open to rebuild its analysis.
+
+**Moving a gallery.** Copy the entire project folder, including its hidden index and XMP files. The index can be rebuilt from the photos and sidecars. Always keep the sidecars with your originals.
+
 ### Syncing camera clocks
 
 If you photographed the same reference clock with each camera, you can correct the order of shots from different cameras.
@@ -186,7 +198,7 @@ Sparkle checks a signed feed hosted on GitHub and verifies the signed GitHub Rel
 
 ## Privacy
 
-Analysis and personal learning run locally on your Mac without an account. The app does not upload photos for analysis. If you sync folders through a cloud service, its settings apply to the sidecars in those folders too.
+Analysis and personal learning run locally on your Mac without an account. The app does not upload photos for analysis. Anyone with read access to the shared index can see photo names, camera metadata, analysis results including face locations, and cached XMP ratings and labels. The index contains no image previews. Cloud sync settings apply to both the index and sidecars.
 
 **When does the app learn?** Once you have viewed at least 95% of the readable photos in the main window and analysis has finished, the model updates after a brief pause or when you leave the folder. Thumbnails and preloaded frames do not count as views. If you have made a selection, the model gives a little weight to viewed photos you left unpicked. It excludes unseen photos, errors, and shots skipped with K. Learning never assigns stars.
 
@@ -196,7 +208,8 @@ The model reuses existing local decisions to learn combinations such as narrowed
 
 | Location | Contents |
 |---|---|
-| Alongside your photos | XMP sidecars |
+| Alongside your photos | XMP sidecars with the saved edits |
+| `.aussuacha/gallery.sqlite` inside the opened folder | Shared, rebuildable photo index |
 | `~/Library/Application Support/Lichtwahl` | Local decisions, learning data, series corrections, and a journal for recovering interrupted writes |
 | `~/Library/Caches/de.lichtwahl.local/v2` | Image previews and analysis data |
 
