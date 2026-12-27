@@ -47,7 +47,15 @@ struct Paths {
         }
     }
     static func key(_ string: String) -> String {
-        SHA256.hash(data: Data(string.utf8)).map { String(format: "%02x", $0) }.joined()
+        // Keep existing cache and review IDs without formatting 32 strings per photo.
+        let digits = Array("0123456789abcdef".utf8)
+        var bytes = [UInt8]()
+        bytes.reserveCapacity(SHA256.Digest.byteCount * 2)
+        for byte in SHA256.hash(data: Data(string.utf8)) {
+            bytes.append(digits[Int(byte >> 4)])
+            bytes.append(digits[Int(byte & 15)])
+        }
+        return String(decoding: bytes, as: UTF8.self)
     }
 }
 enum GalleryError: LocalizedError {
@@ -130,18 +138,24 @@ struct Source: Identifiable {
                             pending.append(entry)
                         } else if flags.isSymbolicLink != true || entry.pathExtension.lowercased() == "xmp" {
                             // Linked sidecars must remain visible to the reader, which rejects them.
-                            files.append(entry.standardizedFileURL)
+                            // The root is already standardized. Keep the directory entry
+                            // so the version check can use the prefetched file attributes.
+                            files.append(entry)
                         }
                     } catch {
                         skipped(entry)
                         // Never treat an unreadable sidecar as absent.
-                        if entry.pathExtension.lowercased() == "xmp" { files.append(entry.standardizedFileURL) }
+                        if entry.pathExtension.lowercased() == "xmp" { files.append(entry) }
                     }
                 }
                 result.append(contentsOf: sources(in: files, root: root))
             }
         }
-        return result.sorted(by: filenameOrder)
+        // Extract each URL's filename once, preserving filenameOrder's path tie-break.
+        return result.map { (source: $0, name: $0.name) }.sorted { a, b in
+            let order = a.name.localizedStandardCompare(b.name)
+            return order == .orderedSame ? a.source.url.path < b.source.url.path : order == .orderedAscending
+        }.map(\.source)
     }
 
     static func filenameOrder(_ a: Source, _ b: Source) -> Bool {
