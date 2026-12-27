@@ -381,6 +381,7 @@ final class Scan {
                 if op.isCancelled { return }
                 // Validate the actual folder first. Cached paths never determine
                 // which photos exist or which sidecars are safe to edit.
+                GalleryDatabase.migrateLegacyIndex(in: url)
                 var rows = (try? GalleryDatabase(GalleryDatabase.location(url), create: false)
                     .payloads(cancelled: { op.isCancelled })) ?? [:]
                 if op.isCancelled { return }

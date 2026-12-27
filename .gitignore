@@ -1,5 +1,6 @@
 .build/
 .aussuacha/
+**/aussuacha/gallery.sqlite*
 .DS_Store
 .swiftpm/
 DerivedData/

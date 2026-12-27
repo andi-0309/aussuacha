@@ -91,7 +91,35 @@ final class GalleryDatabase {
     private static let format: Int32 = 1
 
     static func location(_ root: URL) -> URL {
-        root.appending(path: ".aussuacha", directoryHint: .isDirectory).appending(path: "gallery.sqlite")
+        root.appending(path: "aussuacha", directoryHint: .isDirectory).appending(path: "gallery.sqlite")
+    }
+
+    // Version 1.10.0 used a dot directory. Only rename a dedicated project
+    // directory. Never expose unrelated hidden files or replace a destination.
+    static func migrateLegacyIndex(in root: URL) {
+        let target = location(root).deletingLastPathComponent()
+        let legacy = root.appending(path: ".aussuacha", directoryHint: .isDirectory)
+        var info = stat()
+        guard lstat(target.path, &info) == -1, errno == ENOENT,
+              lstat(legacy.path, &info) == 0, info.st_mode & S_IFMT == S_IFDIR,
+              legacy.resolvingSymlinksInPath().path == legacy.path else { return }
+        let file = legacy.appending(path: "gallery.sqlite")
+        guard let db = try? GalleryDatabase(file, create: false) else { return }
+        do {
+            // Hold the old database lock across the exclusive directory rename.
+            // If another Mac has already migrated, open the visible index as usual.
+            try db.execute("BEGIN EXCLUSIVE")
+            defer { try? db.execute("ROLLBACK") }
+            let items = try FileManager.default.contentsOfDirectory(atPath: legacy.path)
+            var current = stat()
+            guard items.filter({ $0 != ".DS_Store" }) == ["gallery.sqlite"],
+                  lstat(legacy.path, &current) == 0,
+                  info.st_dev == current.st_dev, info.st_ino == current.st_ino else { return }
+            _ = renamex_np(legacy.path, target.path, UInt32(RENAME_EXCL))
+        } catch {
+            // An unavailable index is rebuilt from the photos and sidecars.
+            return
+        }
     }
 
     private func execute(_ sql: String) throws {

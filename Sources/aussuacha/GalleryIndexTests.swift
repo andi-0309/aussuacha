@@ -10,7 +10,10 @@ func runGalleryIndexTests(_ directory: URL) throws {
     let token = UUID().uuidString
     let base = directory.appending(path: token)
     let gallery = base.appending(path: "Wedding")
-    let database = gallery.appending(path: ".aussuacha/gallery.sqlite")
+    let indexFolder = gallery.appending(path: "aussuacha")
+    let database = indexFolder.appending(path: "gallery.sqlite")
+    let legacy = gallery.appending(path: ".aussuacha")
+    let legacyDatabase = legacy.appending(path: "gallery.sqlite")
     let first = gallery.appending(path: "A/Portrait.jpg")
     let second = gallery.appending(path: "B/Portrait.jpg")
     let sidecar = first.appendingPathExtension("xmp")
@@ -132,7 +135,7 @@ func runGalleryIndexTests(_ directory: URL) throws {
     close()
     try check(fs.fileExists(atPath: database.path), "No index in the gallery")
     try check(try mode(database) & 0o077 == 0o060 && mode(sidecar) & 0o077 == 0o060
-              && mode(database.deletingLastPathComponent()) & 0o077 == 0o070,
+              && mode(indexFolder) & 0o077 == 0o070,
               "Shared group access missing or permissions granted to others")
     let initial = try rows()
     let dbBefore = try Data(contentsOf: database)
@@ -157,6 +160,23 @@ func runGalleryIndexTests(_ directory: URL) throws {
     let dateAfter = try database.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
     try check(try dbBefore == Data(contentsOf: database) && dateBefore == dateAfter,
               "An unchanged gallery was rewritten")
+
+    // Opening a gallery from a previous version should move its index intact.
+    try fs.moveItem(at: indexFolder, to: legacy)
+    try reopenWithoutAnalysis(2)
+    close()
+    let migratedDate = try database.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+    try check(try !fs.fileExists(atPath: legacy.path) && Data(contentsOf: database) == dbBefore
+              && migratedDate == dateBefore, "Legacy index was left behind or rewritten")
+
+    // Both indexes are valid, but only the visible one contains the cached analysis.
+    _ = try GalleryDatabase(legacyDatabase, create: true)
+    let emptyIndex = try Data(contentsOf: legacyDatabase)
+    try reopenWithoutAnalysis(2)
+    close()
+    try check(try Data(contentsOf: database) == dbBefore && Data(contentsOf: legacyDatabase) == emptyIndex,
+              "Opening a gallery with both indexes changed one of them")
+    try fs.removeItem(at: legacy)
 
     // Renaming the enclosing folder changes path-derived IDs. File access
     // must use the current location, even when reusing old measurements.
@@ -274,9 +294,39 @@ func runGalleryIndexTests(_ directory: URL) throws {
     try check(try photo(first).xmp.rating == 2 && photo(third).xmp == XMPState(), "Reopened stale ratings")
     close()
 
+    // Unsafe legacy folders must stay in place while a separate visible index is built.
+    func openWithUnsafeLegacy() throws {
+        try fs.removeItem(at: indexFolder)
+        session = fresh()
+        session.open(gallery)
+        try loaded(2)
+        close()
+        try check(try rows().count == 2, "Unsafe legacy folder blocked creation of a visible index")
+    }
+    let damaged = Data("damaged index".utf8)
+    try fs.createDirectory(at: legacy, withIntermediateDirectories: false)
+    try damaged.write(to: legacyDatabase)
+    try openWithUnsafeLegacy()
+    try check(try Data(contentsOf: legacyDatabase) == damaged, "Moved or changed an invalid legacy database")
+    try emptyIndex.write(to: legacyDatabase)
+    let extra = legacy.appending(path: "notes.txt")
+    let notes = Data("Keep these notes".utf8)
+    try notes.write(to: extra)
+    try openWithUnsafeLegacy()
+    try check(try Data(contentsOf: extra) == notes && Data(contentsOf: legacyDatabase) == emptyIndex,
+              "Moved or changed a legacy folder with unrelated files")
+    try fs.removeItem(at: extra)
+    let target = base.appending(path: "Linked index")
+    try fs.moveItem(at: legacy, to: target)
+    try fs.createSymbolicLink(atPath: legacy.path, withDestinationPath: target.path)
+    try openWithUnsafeLegacy()
+    try check(try fs.destinationOfSymbolicLink(atPath: legacy.path) == target.path
+              && Data(contentsOf: legacyDatabase) == emptyIndex, "Moved or followed a linked legacy folder")
+    try fs.removeItem(at: legacy)
+
     // A bad cache must never prevent access to the actual files.
     let saved = try Data(contentsOf: sidecar)
-    try Data("damaged index".utf8).write(to: database, options: .atomic)
+    try damaged.write(to: database, options: .atomic)
     session = fresh()
     session.open(gallery)
     try loaded(2)
@@ -284,16 +334,15 @@ func runGalleryIndexTests(_ directory: URL) throws {
     close()
     let outside = base.appending(path: "Outside")
     try fs.createDirectory(at: outside, withIntermediateDirectories: true)
-    let hidden = database.deletingLastPathComponent()
-    try fs.moveItem(at: hidden, to: base.appending(path: "Old index"))
-    try fs.createSymbolicLink(at: hidden, withDestinationURL: outside)
+    try fs.moveItem(at: indexFolder, to: base.appending(path: "Old index"))
+    try fs.createSymbolicLink(at: indexFolder, withDestinationURL: outside)
     session = fresh()
     session.open(gallery)
     try loaded(2)
     close()
     try check(try fs.contentsOfDirectory(atPath: outside.path).isEmpty, "Followed a linked index directory")
-    try fs.removeItem(at: hidden)
-    try fs.createDirectory(at: hidden, withIntermediateDirectories: true)
+    try fs.removeItem(at: indexFolder)
+    try fs.createDirectory(at: indexFolder, withIntermediateDirectories: true)
     try fs.createSymbolicLink(at: database, withDestinationURL: first)
     session = fresh()
     session.open(gallery)
@@ -301,14 +350,14 @@ func runGalleryIndexTests(_ directory: URL) throws {
     close()
     try check(try Data(contentsOf: first) == bytes && Data(contentsOf: third) == replacement
               && Data(contentsOf: sidecar) == saved, "A linked index modified an original or sidecar")
-    try fs.removeItem(at: hidden)
+    try fs.removeItem(at: indexFolder)
     defer { try? fs.setAttributes([.posixPermissions: 0o700], ofItemAtPath: gallery.path) }
     try fs.setAttributes([.posixPermissions: 0o555], ofItemAtPath: gallery.path)
     if !fs.isWritableFile(atPath: gallery.path) {
         session = fresh()
         session.open(gallery)
         try loaded(2)
-        try check(try photo(first).xmp.rating == 2 && !fs.fileExists(atPath: hidden.path),
+        try check(try photo(first).xmp.rating == 2 && !fs.fileExists(atPath: indexFolder.path),
                   "Read-only gallery failed")
     }
 }
